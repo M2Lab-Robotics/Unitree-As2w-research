@@ -68,6 +68,10 @@ def main():
     print(f"[INFO] Loading experiment from directory: {log_root_path}")
     resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
     log_dir = os.path.dirname(resume_path)
+    from deploy.common.runtime import load_config, config_digest
+    saved_config = load_config(Path(log_dir) / "params/deploy.yaml")
+    if config_digest(saved_config) != config_digest(load_config()):
+        raise ValueError("Checkpoint deployment snapshot differs from the current task configuration")
 
     # create isaac environment
     env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
@@ -89,6 +93,8 @@ def main():
 
     # wrap around environment for rsl-rl
     env = RslRlVecEnvWrapper(env)
+    from as2w_tasks.validation import validate_environment
+    validate_environment(env, saved_config)
 
 
     print(f"[INFO]: Loading model checkpoint from: {resume_path}")

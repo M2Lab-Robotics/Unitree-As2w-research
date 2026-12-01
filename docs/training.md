@@ -42,3 +42,7 @@ python training/scripts/export_policy.py logs/rsl_rl/as2w_flat/RUN_DIRECTORY/CHE
 产物：`policy.onnx`、`policy.yaml`、`policy.json`。JSON 包含模型、配置和源检查点校验值。两种部署都需要与模型配套的配置，配置不匹配时拒绝加载。
 
 当前本地没有 PyTorch/Isaac 训练环境；真实训练检查点导出尚未执行。离线 ONNX 测试只验证部署链路，不是导出成功或学会运动的证据。
+
+## 训练与回放的一致性检查
+
+环境创建后，程序检查引擎实际解析出的 57 维输入、观测项顺序、腿轮动作分组、关节排列、默认姿态和策略周期，发现与共享配置不一致会在学习或回放前报错。回放还检查运行目录中的 `params/deploy.yaml` 是否与当前配置一致，避免修改配置后静默加载旧策略。服务器尚未配置，因此这些引擎检查仍待实际 Isaac Lab 环境验证。

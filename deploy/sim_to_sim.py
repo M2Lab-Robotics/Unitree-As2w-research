@@ -12,22 +12,43 @@ import numpy as np
 from deploy.common.runtime import ROOT, DEFAULT_CONFIG, load_config, PolicyRuntime, pd_torque
 
 
+def load_scene(config, scene=None):
+    path = Path(scene) if scene else ROOT / config["scene"]
+    model = mujoco.MjModel.from_xml_path(str(path.resolve()))
+    model.opt.timestep = config["dt"]
+    data = mujoco.MjData(model)
+    base = model.body(config["base_link"]).id
+    root = model.joint("root")
+    if model.jnt_type[root.id] != mujoco.mjtJoint.mjJNT_FREE or model.jnt_bodyid[root.id] != base:
+        raise ValueError("Expected a free root joint on base_link")
+    root_qadr = int(root.qposadr[0])
+    data.qpos[root_qadr:root_qadr+3] = config.get("initial_base_position", [0, 0, 0.6])
+    data.qpos[root_qadr+3:root_qadr+7] = [1, 0, 0, 0]
+    qadr = [model.joint(n).qposadr[0] for n in config["joint_names"]]
+    data.qpos[qadr] = config["default_dof_pos"]
+    # Keep terrain visible when collision geometry group 0 is hidden in the viewer.
+    model.geom_group[model.geom_bodyid == 0] = 2
+    mujoco.mj_forward(model, data)
+    return model, data
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--policy", required=True, type=Path)
+    parser.add_argument("--policy", type=Path)
+    parser.add_argument("--passive", action="store_true", help="Gravity/contact test without a policy")
+    parser.add_argument("--scene", type=Path, help="Override scene XML without changing the policy contract")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--seconds", type=float, default=10)
     parser.add_argument("--command", type=float, nargs=3, default=[0, 0, 0])
     args = parser.parse_args()
+    if (args.policy is None) == (not args.passive):
+        parser.error("Choose exactly one of --policy or --passive")
     if not math.isfinite(args.seconds) or args.seconds <= 0 or not np.isfinite(args.command).all():
         parser.error("Duration and commands must be finite; duration must be positive")
     cfg = load_config(args.config)
-    runtime = PolicyRuntime(args.policy, cfg)
-    model = mujoco.MjModel.from_xml_path(str(ROOT / cfg["scene"]))
-    model.opt.timestep = cfg["dt"]
-    data = mujoco.MjData(model)
-    mujoco.mj_resetDataKeyframe(model, data, model.key("drop").id)
+    runtime = None if args.passive else PolicyRuntime(args.policy, cfg)
+    model, data = load_scene(cfg, args.scene)
     qadr = [model.joint(n).qposadr[0] for n in cfg["joint_names"]]
     dadr = [model.joint(n).dofadr[0] for n in cfg["joint_names"]]
     base = model.body(cfg["base_link"]).id
@@ -38,14 +59,15 @@ def main():
     q_des, dq_des = np.asarray(cfg["default_dof_pos"]), np.zeros(16)
     def advance(step):
         nonlocal q_des, dq_des, max_contacts, warnings
-        if step % cfg["decimation"] == 0:
+        if runtime is not None and step % cfg["decimation"] == 0:
             vel = np.zeros(6)
             mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_BODY, base, vel, 1)
             q_des, dq_des = runtime.step(data.qpos[qadr], data.qvel[dadr],
                                         data.xquat[base], vel[:3], args.command)
         # Recompute feedback torques every physics tick, not just every policy tick.
         data.qfrc_applied[:] = 0
-        data.qfrc_applied[dadr] = pd_torque(cfg, data.qpos[qadr], data.qvel[dadr], q_des, dq_des)
+        if runtime is not None:
+            data.qfrc_applied[dadr] = pd_torque(cfg, data.qpos[qadr], data.qvel[dadr], q_des, dq_des)
         old_time = data.time
         mujoco.mj_step(model, data)
         mujoco.mj_forward(model, data)
@@ -79,7 +101,8 @@ def main():
                 time.sleep(max(0, deadline-time.monotonic()))
     print(json.dumps({"steps": completed, "simulated_seconds": float(data.time),
                       "max_contacts": max_contacts, "base_z": float(data.xpos[base, 2]),
-                      "finite_state": True, "policy": str(args.policy)}))
+                      "finite_state": True, "policy": str(args.policy) if args.policy else None,
+                      "scene": str(args.scene or cfg["scene"]), "passive": args.passive}))
 
 
 if __name__ == "__main__":

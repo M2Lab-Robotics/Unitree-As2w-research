@@ -100,3 +100,35 @@ def test_sim_to_sim_pipeline_with_synthetic_policy(policy):
     assert result.returncode==0,result.stderr
     report=json.loads(result.stdout)
     assert report["steps"]==1000 and report["finite_state"] and report["max_contacts"]>0
+
+
+def test_scene_without_keyframes_and_passive_mode():
+    from deploy.sim_to_sim import load_scene
+    cfg=load_config()
+    model,data=load_scene(cfg)
+    assert model.nkey == 0
+    assert data.qpos[2] == 0.6
+    np.testing.assert_allclose([data.qpos[model.joint(n).qposadr[0]] for n in cfg["joint_names"]],
+                               cfg["default_dof_pos"])
+    result=subprocess.run([sys.executable,"deploy/sim_to_sim.py","--passive",
+                           "--headless","--seconds","0.2"],cwd=ROOT,capture_output=True,text=True)
+    assert result.returncode==0,result.stderr
+    assert json.loads(result.stdout)["passive"] is True
+
+
+def test_terrain_override_preserves_contract():
+    from deploy.sim_to_sim import load_scene
+    cfg=load_config()
+    before=config_digest(cfg)
+    model,data=load_scene(cfg,ROOT/"as2w_model/scene_terrain.xml")
+    assert model.ngeom>100 and config_digest(cfg)==before
+    assert np.isfinite(data.xpos).all()
+
+
+def test_remote_velocity_is_bounded_and_has_deadband():
+    from types import SimpleNamespace
+    from deploy.common.runtime import remote_velocity_command
+    command=remote_velocity_command(SimpleNamespace(ly=2.0,lx=-0.05,rx=-1.0))
+    np.testing.assert_allclose(command,[1.0,0.0,np.pi/4])
+    with pytest.raises(ValueError,match="remote controller"):
+        remote_velocity_command(SimpleNamespace(ly=float("nan"),lx=0,rx=0))

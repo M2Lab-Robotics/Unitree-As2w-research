@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 import yaml
 from deploy.common.runtime import (ROOT, DEFAULT_CONFIG, load_config, validate_hardware,
-                                   PolicyRuntime, pd_torque)
+                                   PolicyRuntime, pd_torque, remote_velocity_command)
 
 
 def main():
@@ -23,6 +23,8 @@ def main():
     parser.add_argument("--interface", required=True)
     parser.add_argument("--seconds", type=float, default=10)
     parser.add_argument("--execute", action="store_true", help="Publish only after verified hardware setup")
+    parser.add_argument("--command-source", choices=("zero", "remote"), default="zero",
+                        help="Zero velocity or bounded robot remote-controller velocity")
     args = parser.parse_args()
     if args.interface == "lo" or not np.isfinite(args.seconds) or args.seconds <= 0:
         parser.error("Select a physical robot interface and a finite positive duration")
@@ -115,7 +117,9 @@ def main():
                 before = time.monotonic()
                 if policy_enabled or not args.execute:
                     q_des, dq_des = runtime.step(q, dq, msg.imu_state.quaternion,
-                                                msg.imu_state.gyroscope, cfg["default_commands"])
+                                                msg.imu_state.gyroscope,
+                                                remote_velocity_command(remote) if args.command_source == "remote"
+                                                else [0.0, 0.0, 0.0])
                 if time.monotonic() - before > hw["max_inference_seconds"]:
                     raise TimeoutError("Inference exceeded verified time budget")
                 next_policy = now + cfg["control_dt"]

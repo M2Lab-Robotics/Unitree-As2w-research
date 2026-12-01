@@ -115,6 +115,16 @@ def pd_torque(config, q, dq, q_des, dq_des):
     return np.clip(torque, -limits, limits)
 
 
+def remote_velocity_command(remote, limits=(1.0, 0.5, math.pi/4), deadband=0.1):
+    """Go2W-style stick mapping from the upstream Python deployment, bounded for AS2W's task."""
+    sticks = np.asarray([remote.ly, -remote.lx, -remote.rx], dtype=np.float64)
+    if not np.isfinite(sticks).all():
+        raise ValueError("Invalid remote controller input")
+    sticks = np.clip(sticks, -1, 1)
+    sticks[np.abs(sticks) < deadband] = 0
+    return sticks * np.asarray(limits)
+
+
 def validate_hardware(hw):
     if hw.get("verified") is not True:
         raise ValueError("AS2W hardware parameters have not been verified")

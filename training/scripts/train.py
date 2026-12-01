@@ -125,6 +125,10 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     # wrap around environment for rsl-rl
     env = RslRlVecEnvWrapper(env)
 
+    from as2w_tasks.validation import validate_environment
+    from deploy.common.runtime import load_config
+    validate_environment(env, load_config())
+
     # robot = env.unwrapped.scene["robot"]
     # body_name = robot.body_names
     # joint_name = robot.joint_names

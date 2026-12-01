@@ -203,7 +203,7 @@
     15.0
   ],
   "base_link": "base_link",
-  "scene": "as2w_model/scene.xml",
+  "scene": "as2w_model/plane_terrain.xml",
   "actor_hidden_dims": [
     512,
     256,

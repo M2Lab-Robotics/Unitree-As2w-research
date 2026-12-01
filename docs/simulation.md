@@ -1,51 +1,22 @@
-# 第 2 步续：重力与地面接触
+# AS2W 重力、地面与场景验证
 
-静态查看器用于观察厂家 URDF。这个步骤沿用仓库已有的 `as2w_model/as2w.xml`，建立能推进物理时间的最小 MJCF 场景。URDF 和 STL 均未修改。
+## 当前场景
 
-## 运行
+- `as2w_model/as2w.xml`：机器人 MJCF，含 `base_link` 的 `root` 自由关节。
+- `as2w_model/plane_terrain.xml`：平地场景，当前部署配置默认使用。
+- `as2w_model/scene_terrain.xml`：成员加入的复杂地形场景。
 
-在仓库根目录执行，使用项目自己的 uv 环境：
-
-```bash
-uv sync --locked
-uv run --locked python scripts/simulate.py --seconds 10
-```
-
-窗口中模型从 0.6m 的机身高度开始下落，然后与地面接触。当前没有电机、PD 控制器或策略，腿会塌下、机身可能倾倒，这不是站立效果演示。关闭窗口可提前结束；达到指定模拟时长也会自动关闭。
-
-无窗口运行：
+场景通过 include 复用机器人。运行时根据共享配置按关节名称设置初始姿态，机身默认高度为 0.6m；不依赖 keyframe 或 URDF 文件排列顺序。
 
 ```bash
-uv run --locked python scripts/simulate.py --headless --seconds 5
+uv run --locked python deploy/sim_to_sim.py --passive --headless --seconds 5
+uv run --locked python deploy/sim_to_sim.py --passive --scene as2w_model/scene_terrain.xml --seconds 5
 ```
 
-程序打印初始接触、运行步数、模拟时间、机身高度、地面接触步数等信息。出现非有限状态、自动重置或 MuJoCo 警告时会报错；输出成功只能说明本次测试数值有限，不能认定模型物理参数正确或可以用于训练。
+`--passive` 不加载策略，也不施加控制力矩。无控制落地后塌下是预期现象。有策略时，`sim_to_sim.py` 才会计算观测、策略动作和反馈力矩。
 
-## 文件的职责
+## 已知问题与验收边界
 
-| 文件 | 用途 |
-|---|---|
-| `as2w_model/as2w.urdf`、`meshes/` | 厂家原始描述和网格 |
-| `as2w_model/as2w.xml` | 已有的 MuJoCo 机器人描述，本步骤改为相对网格路径并加入 `root` 自由关节 |
-| `as2w_model/scene.xml` | 引入机器人，配置重力、地面、光照及 `drop` 初始姿态 |
-| `scripts/simulate.py` | 加载场景、恢复初始姿态、推进物理时间和输出诊断 |
+先前在显示姿态 hip=0、thigh=0.7、calf=-1.4、foot=0rad 下发现机身与两侧前大腿碰撞网格约 0.0104m 穿透。新地形不会自动消除这一问题。保留原网格和自碰撞，仍需核对 collision 凸包、结构邻接与实际关节运动范围。
 
-自由关节增加机身的三维平移与旋转，因此模型有 17 个 joint（1 个自由关节 + 16 个运动关节），`nq=23`、`nv=22`。自由关节的姿态用四元数表示，所以位置和速度维度不同。执行器数量仍为 0。
-
-场景步长为 0.002s，重力为 -9.81m/s²。地面摩擦 `0.8 0.005 0.0001` 是临时仿真设置，尚未根据 AS2W 轮胎和地面测量标定。初始姿态仍采用 hip=0、thigh=0.7、calf=-1.4、foot=0 rad，只用于仿真观察。
-
-`drop` keyframe 的关节值按当前 MJCF 的实际顺序（FL、FR、RL、RR，每腿 hip/thigh/calf/foot）填写。这不是未来策略的动作顺序，也不是 SDK 电机索引。
-
-## 当前发现的碰撞问题
-
-初始姿态下，机身与 `FL_thigh`、`FR_thigh` 各有约 0.0104m 的穿透接触。这是当前仿真碰撞形状与姿态需要核对的问题，不表示厂家视觉模型有误。
-
-本步骤保留了这些接触，没有关闭自碰撞，也没有修改原始网格。它们会影响初始受力，因此当前场景适合排查接触，不能作为已验证的训练环境或控制器基线。
-
-下一小步应显示 collision 网格，对照视觉网格与实物关节运动范围，确认是否需要为 MuJoCo 单独制作简化碰撞或有依据的相邻总成排除。完成碰撞处理后，再讨论腿部站立 PD、轮速控制和策略接口。
-
-模型/场景分离的组织方式与 rl_sar 的场景加载入口一致；目前还没有接入其状态机、策略或 C++ 程序。自由关节与地面定义参考 [MuJoCo XML 文档](https://mujoco.readthedocs.io/en/3.3.6/XMLreference.html)。
-
-## 本次验证（2026-12-01）
-
-MuJoCo 3.3.6、项目独立 uv 环境：5 秒共 2500 步，机身高度由 0.6m 下降至约 0.151m，产生地面接触，状态保持有限且无 MuJoCo 警告。已对初始和落地场景进行 EGL 离屏渲染。以上记录不消除前述初始自碰撞问题，也不是站立或运动控制验收。
+本地合成策略测试覆盖平地上的有限状态、接触和控制链路；复杂地形完成加载和初始姿态检查。尚未完成地形通过率、真实策略跟踪误差、跌倒率或实机动力学验证。运行成功不等于模型物理准确或策略可用。

@@ -341,7 +341,7 @@
       "source": "locowheeledlegged/scripts/train.py",
       "destination": "training/scripts/train.py",
       "source_sha256": "7fcbe74fd9608edd0c7d534f7c384e9725d2660fb74996c1b6ca839b4fb2a5d5",
-      "integrated_sha256": "859f950e71a96e640fbfea3ebf47644cb48fb3de4184427c90ee8e0683aaae88",
+      "integrated_sha256": "700df50d0b6d0ac50645568fb4e1d4b9a1e2ec3e25e04a118104023d86e08fa0",
       "modified": true
     },
     {
@@ -349,7 +349,7 @@
       "source": "locowheeledlegged/scripts/play.py",
       "destination": "training/scripts/play.py",
       "source_sha256": "a9ff1801475b2f841157687c0b4b28102905c1173d36666f31d6f36047598f39",
-      "integrated_sha256": "4c04072b8a791b22bbf5e6ec4b5469e4a53fdb6985c49c3f469090d24cf94ff5",
+      "integrated_sha256": "ce4c32f721ef3cb66f89c2f9dafd3ff0316ca4ac529545e607c0db79f99a2d5e",
       "modified": true
     },
     {
@@ -413,7 +413,7 @@
       "source": "policy/go2w/robot_lab/config.yaml",
       "destination": "deploy/configs/as2w.yaml",
       "source_sha256": "78a1cb6a536ad14e322e4a9c69daf67bdb16d19b5b17fa09723dee04cad91879",
-      "integrated_sha256": "793f9b3d8d8daf8dd5ddce9ef42d36d442ebc05f721a4d4ff497b086db96bd09",
+      "integrated_sha256": "210af1aa5982504709e34c5d2fa36271f61e9807a4f0f05c23d4eaf9e4394f52",
       "modified": true
     },
     {
@@ -445,7 +445,8 @@
     "deploy/common/runtime.py",
     "deploy/sim_to_sim.py",
     "deploy/sim_to_real.py",
-    "training/scripts/export_policy.py"
+    "training/scripts/export_policy.py",
+    "training/as2w_tasks/validation.py"
   ],
   "note": "Original file notices are preserved. source_sha256 refers to the recorded upstream version; integrated_sha256 records this integration."
 }

@@ -18,7 +18,6 @@ deploy/
   sim_to_sim.py       在 MuJoCo 中运行导出的策略
   sim_to_real.py      Python SDK 状态接收、影子推理与受控指令发送
 as2w_model/            厂家 URDF/STL 及项目 MJCF 场景
-scripts/              早期模型查看与无控制落地测试，保留为辅助工具
 licenses/             复制源码对应的上游许可证文本
 ```
 
@@ -35,7 +34,7 @@ uv sync --locked
 uv run --locked python deploy/sim_to_sim.py --policy exports/as2w/policy.onnx --config exports/as2w/policy.yaml --seconds 10
 ```
 
-`exports/as2w/` 是训练完成后导出产物的示例位置，当前没有提供训练好的 AS2W 策略。ONNX、同名 JSON 元数据和 YAML 配置须一起使用。仅查看模型可运行 `uv run --locked python scripts/view_model.py`。
+`exports/as2w/` 是训练完成后导出产物的示例位置，当前没有提供训练好的 AS2W 策略。ONNX、同名 JSON 元数据和 YAML 配置须一起使用。没有策略时，可运行 `uv run --locked python deploy/sim_to_sim.py --passive --seconds 5` 查看重力与接触表现。
 
 ## 服务器训练与导出
 
@@ -68,3 +67,5 @@ uv run --locked python deploy/sim_to_real.py --policy exports/as2w/policy.onnx -
 - 模型初始前大腿与机身的碰撞重叠仍存在，见 [接触测试记录](docs/simulation.md)，不能把数值测试通过当作模型或策略验收。
 
 运行离线验证：`uv run --locked python -m pytest tests -q`。团队文档的全部相对路径和命令均以仓库根目录为基准，仓库可克隆到任意位置。
+
+与 fan-ziqi 的 robot_lab + rl_sar 中轮足功能的逐项对照见 [AS2W 完整性对照](docs/comparison.md)。范围限定 AS2W，不扩展人形、机械臂或舞蹈任务。
