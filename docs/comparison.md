@@ -29,7 +29,7 @@
 
 当前只维护 AS2W 平地训练基线；复杂地形是 MuJoCo 场景，不表示已有通过验证的 AS2W 粗糙地形训练任务。多机型、人形、舞蹈、机械臂、Gazebo、ROS 控制桥、手机控制、开机自启动、多 GPU 等通用平台功能不属于本次目标。
 
-robot_lab 当前主线基于 Isaac Lab 3.0，本项目训练源码继承 LocoWheeledLegged 的 Isaac Lab 2.x 接口。不会把两个版本的训练 API 直接混用；服务器环境确定后需单独验证版本组合。
+robot_lab 当前主线基于 Isaac Lab 3.0，本项目训练源码继承 LocoWheeledLegged 的 Isaac Lab 2.x 接口。不会把两个版本的训练 API 直接混用；核心版本已按 Isaac Lab 2.2.1 官方文档固定，GPU 引擎仍需在服务器验收。
 
 ## 完整性结论
 

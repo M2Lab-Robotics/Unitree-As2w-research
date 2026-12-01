@@ -10,6 +10,7 @@ AS2W_CFG = ArticulationCfg(
     prim_path="{ENV_REGEX_NS}/Robot",
     spawn=sim_utils.UrdfFileCfg(
         fix_base=False,
+        root_link_name="base_link",
         merge_fixed_joints=True,
         replace_cylinders_with_capsules=False,
         asset_path=str(Path(__file__).resolve().parents[3] / "as2w_model/as2w.urdf"),

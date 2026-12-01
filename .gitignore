@@ -80,3 +80,6 @@ exports/
 *.mjb
 *.log
 deploy/configs/*.local.yaml
+
+# Server engine checkout and resolved training package list
+.deps/

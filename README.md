@@ -38,17 +38,19 @@ uv run --locked python deploy/sim_to_sim.py --policy exports/as2w/policy.onnx --
 
 ## 服务器训练与导出
 
-服务器暂未配置。准备好配套 Isaac Lab 2.x 和 Python 3.11 环境后，在仓库根目录使用该环境的 Python：
+服务器使用独立 uv 环境 `.venv-train`，固定 Python 3.11、Isaac Lab 2.2.1、Isaac Sim 5.0.0 与 PyTorch 2.7/cu128。从仓库根目录执行：
 
 ```bash
-python -m pip install -r training/requirements.txt
-python training/scripts/train.py --task AS2W-Flat-v0 --num_envs 64 --max_iterations 1 --headless
-# 回放训练结果；替换实际运行目录和检查点名称
-python training/scripts/play.py --task AS2W-Flat-Play-v0 --num_envs 1 --load_run RUN_DIRECTORY --checkpoint CHECKPOINT.pt
-python training/scripts/export_policy.py logs/rsl_rl/as2w_flat/RUN_DIRECTORY/CHECKPOINT.pt --output exports/as2w/policy.onnx
+bash training/setup_server.sh
+bash training/run.sh --check-only           # 8个环境、一次真实Isaac/PPO迭代
+bash training/run.sh --num_envs 64 --max_iterations 10
+# 检查成功后，按GPU显存扩大规模
+bash training/run.sh --num_envs 4096
+# 导出；替换实际目录和检查点
+.venv-train/bin/python training/scripts/export_policy.py logs/rsl_rl/as2w_flat/RUN_DIRECTORY/CHECKPOINT.pt --output exports/as2w/policy.onnx
 ```
 
-以上是接入后的使用入口，尚未在服务器验证；本地 uv 环境不包含训练所需 Isaac Sim/CUDA/PyTorch。版本与已知差异见 [训练说明](docs/training.md)。
+安装入口与 CPU PPO/导出检查已补齐，服务器 GPU 引擎验收尚未执行。服务器须具备兼容 Isaac Sim 的 NVIDIA GPU 与驱动，完整前提、版本依据和回放命令见 [训练说明](docs/training.md)。本地 `.venv` 用于 MuJoCo/部署，两套环境独立。
 
 ## Python 实机部署
 
@@ -62,8 +64,8 @@ uv run --locked python deploy/sim_to_real.py --policy exports/as2w/policy.onnx -
 
 ## 当前验证范围
 
-- 本地：配置、关节映射、重力变换、观测/动作处理、ONNX 推理和 MuJoCo 闭环链路已使用合成测试模型验证。
-- 待验证：服务器训练、真实训练检查点导出、实际 AS2W 策略效果、实机控制周期与电机控制。
+- 本地：资源路径、URDF/MJCF 16关节的名称/层级/轴向/原点/腿限位检查通过；部署与MuJoCo测试通过；合成张量环境完成CPU PPO更新、检查点保存和ONNX导出加载。
+- 待验证：服务器Isaac训练、AS2W物理训练检查点导出、实际 AS2W 策略效果、实机控制周期与电机控制。
 - 模型初始前大腿与机身的碰撞重叠仍存在，见 [接触测试记录](docs/simulation.md)，不能把数值测试通过当作模型或策略验收。
 
 运行离线验证：`uv run --locked python -m pytest tests -q`。团队文档的全部相对路径和命令均以仓库根目录为基准，仓库可克隆到任意位置。

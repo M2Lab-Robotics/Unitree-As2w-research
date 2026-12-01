@@ -181,8 +181,8 @@
       "source": "loco_rl/modules/__init__.py",
       "destination": "training/loco_rl/modules/__init__.py",
       "source_sha256": "576ebfbac53c9fef315b4baaca38175d838371ad2a405de5f5f0fb48bb8c0358",
-      "integrated_sha256": "576ebfbac53c9fef315b4baaca38175d838371ad2a405de5f5f0fb48bb8c0358",
-      "modified": false
+      "integrated_sha256": "f3d42ba4c51c0aaf3018ef3f5bb283b9802051a848e85c65a8a8a1656b0cbfba",
+      "modified": true
     },
     {
       "upstream": "LocoWheeledLegged",
@@ -389,7 +389,7 @@
       "source": "locowheeledlegged/assets/go2w.py",
       "destination": "training/as2w_tasks/assets/as2w.py",
       "source_sha256": "797bb2c01ff952d12053ec44ca88cb986e65495dd99d06cd03ea40aab1f57265",
-      "integrated_sha256": "d27a7f7e878f304429e110c0d6baf3ea6c7554feca9c1cc3c281e03cfd4a71e4",
+      "integrated_sha256": "2bb142c66861a9a00a719c5d9b1fe7636f1f63459865283a67b2d4e53db71d7b",
       "modified": true
     },
     {
@@ -446,7 +446,12 @@
     "deploy/sim_to_sim.py",
     "deploy/sim_to_real.py",
     "training/scripts/export_policy.py",
-    "training/as2w_tasks/validation.py"
+    "training/as2w_tasks/validation.py",
+    "training/setup_server.sh",
+    "training/run.sh",
+    "training/constraints.txt",
+    "training/scripts/preflight.py",
+    "training/scripts/check_ppo.py"
   ],
   "note": "Original file notices are preserved. source_sha256 refers to the recorded upstream version; integrated_sha256 records this integration."
 }

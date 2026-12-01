@@ -1,8 +1,7 @@
-# Install inside the server's matching Isaac Lab 2.x / Python 3.11 environment.
-# Isaac Sim, Isaac Lab and CUDA/PyTorch versions must be resolved on that server.
+# Supplementary packages; install through setup_server.sh with constraints.txt.
 PyYAML==6.0.3
-GitPython>=3.1,<4
-tensorboard>=2.15,<3
-scipy>=1.11,<2
+GitPython==3.1.45
+tensorboard==2.20.0
+scipy==1.16.3
 onnx==1.19.1
 onnxruntime==1.23.2
