@@ -2,22 +2,32 @@
 
 M2Lab 的宇树 AS2W 轮足机器人运动控制项目。从现有 URDF 和网格开始，逐步完成模型验证、强化学习训练、MuJoCo 验证和实机部署。
 
-## 当前进度：第 1 步，确认模型与参考版本
+## 当前进度：第 2 步，导入与查看厂家模型
 
-`as2w_model/` 保存厂家提供的原始 URDF 与 STL 网格。当前完成模型清点与参考版本记录，还没有 AS2W 训练任务、已训练策略或实机控制程序。
+`as2w_model/` 保存厂家提供的原始 URDF 与 STL 网格。已完成模型清点与参考版本记录，并提供 MuJoCo 静态查看入口。当前还没有 AS2W 训练任务、已训练策略或实机控制程序。
 
 ```bash
 git clone https://github.com/M2Lab-Robotics/Unitree-As2w-research.git
 cd Unitree-As2w-research
 ```
 
-模型信息见 [docs/model.md](docs/model.md)。后续从模型导入与可视化开始，逐步完成仿真适配。
+模型信息见 [docs/model.md](docs/model.md)。当前笔记本打开查看器：
+
+```bash
+source ~/robotics/activate.sh as2w
+python scripts/view_model.py
+```
+
+安装依赖、无窗口运行和显示范围见 [模型可视化说明](docs/visualization.md)。查看器不推进物理时间，也不连接机器人。
 
 ## 目录
 
 ```text
 as2w_model/            原始 URDF 与 STL 网格
 docs/model.md         模型清点、关节顺序和待确认事项
+docs/visualization.md 模型导入与可视化用法
+scripts/view_model.py MuJoCo 静态模型查看器
+requirements-viewer.txt 查看器 Python 依赖
 references.lock.json  本次参考的上游提交与具体文件
 ```
 
@@ -32,8 +42,8 @@ references.lock.json  本次参考的上游提交与具体文件
 
 ## 按步骤推进
 
-1. **模型基础（当前）**：整理厂家模型的关节、质量和限位信息，记录参考提交。
-2. **本机模型验证**：导入并可视化模型，核对轴向、初始姿态、碰撞和浮动基座，建立最小 MuJoCo 场景。
+1. **模型基础（已完成清点）**：整理厂家模型的关节、质量和限位信息，记录参考提交。
+2. **本机模型验证（当前）**：先导入并静态查看模型；随后核对轴向、初始姿态、碰撞和浮动基座，建立最小 MuJoCo 场景。
 3. **服务器训练适配**：确认服务器硬件和软件版本，参考 robot_lab 的 Go2W 任务建立 AS2W 资产与任务，先跑零动作检查再训练。
 4. **策略与仿真对齐**：固定观测、动作、归一化、关节顺序和周期，用实际部署推理代码完成 sim-to-sim 验证。
 5. **实机适配**：确认 AS2W 交付接口与电机映射，再分阶段接入 Python SDK 和控制权切换。
