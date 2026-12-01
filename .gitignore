@@ -49,3 +49,26 @@ qtcreator-*
 
 # Catkin custom files
 CATKIN_IGNORE
+
+# Local environments, generated outputs and experiment data
+.venv/
+.venv-*/
+envs/
+.env
+.env.*
+!.env.example
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+install/
+log/
+outputs/
+checkpoints/
+exports/
+*.onnx
+*.pt
+*.pth
+*.bag
+*.db3
+*.mcap

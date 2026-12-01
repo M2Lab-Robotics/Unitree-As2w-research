@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "recorded_date": "2026-12-01",
+  "purpose": "Source references for incremental AS2W development; not an installed dependency lock or a claim of cross-version policy compatibility.",
+  "repositories": {
+    "robot_lab": {
+      "url": "https://github.com/fan-ziqi/robot_lab.git",
+      "commit": "26acb225aad129e222da7a34ba11f39e29b73e39",
+      "observed_tag": "v3.0.0",
+      "reference_files": [
+        "README.md",
+        "source/robot_lab/robot_lab/assets/unitree.py",
+        "source/robot_lab/robot_lab/tasks/manager_based/locomotion/velocity/config/wheeled/unitree_go2w/rough_env_cfg.py",
+        "source/robot_lab/robot_lab/tasks/manager_based/locomotion/velocity/config/wheeled/unitree_go2w/flat_env_cfg.py",
+        "source/robot_lab/robot_lab/tasks/manager_based/locomotion/velocity/config/wheeled/unitree_go2w/agents/rsl_rl_ppo_cfg.py"
+      ],
+      "notes": "Local checkout README targets Isaac Lab 3.0.0 and Python 3.12, with uv instructions. Server setup is not yet validated."
+    },
+    "rl_sar": {
+      "url": "https://github.com/fan-ziqi/rl_sar.git",
+      "commit": "376d42c9b128f963ab08579762d5a216a976ce39",
+      "observed_describe": "v4.1.0-4-g376d42c",
+      "reference_files": [
+        "README_CN.md",
+        "policy/go2w/base.yaml",
+        "policy/go2w/robot_lab/config.yaml",
+        "src/rl_sar/fsm_robot/fsm_go2w.hpp"
+      ],
+      "notes": "README says the Python version is temporarily unmaintained. Go2W policy parameters and motor mappings are references only, not AS2W deployment settings."
+    }
+  }
+}
