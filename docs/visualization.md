@@ -11,18 +11,19 @@
 - `.python-version`：指定 Python 3.12。
 - `.venv/`：本机安装结果，已被 Git 忽略，不提交。
 
-当前包索引使用清华 PyPI 镜像，因为本机访问 PyPI 主站出现 TLS 握手失败。索引地址记录在 `pyproject.toml` 和锁文件中；更换索引需要同步更新锁文件。环境不依赖另一个项目、共享环境目录或工作区激活脚本。
+包索引使用清华 PyPI 镜像，地址记录在 `pyproject.toml` 和锁文件中；更换索引需要同步更新锁文件。环境位于仓库自己的 `.venv/` 中。
 
-当前笔记本已安装 uv 0.13.10 到 `~/.local/bin/uv`。如果当前终端提示找不到 `uv`，先运行一次：
+先按 [uv 官方安装说明](https://docs.astral.sh/uv/getting-started/installation/) 安装 uv，并确认当前终端可以运行：
 
 ```bash
-export PATH="$HOME/.local/bin:$PATH"
+uv --version
 ```
 
 ## 运行查看器
 
+以下命令均在仓库根目录（包含 `pyproject.toml` 的目录）执行，仓库可以克隆到任意位置：
+
 ```bash
-cd ~/robotics/Unitree-As2w-research
 uv sync --locked
 uv run --locked python scripts/view_model.py
 ```
@@ -37,7 +38,7 @@ uv run --locked python scripts/view_model.py
 uv run --locked python scripts/view_model.py --headless
 ```
 
-脚本根据自身位置定位模型，从其他工作目录启动也可以。成功时显示 16 个关节、18 个网格、0 个执行器；0 个执行器是当前尚未配置控制的预期状态。
+脚本根据自身位置定位模型；以上相对路径命令仍应在仓库根目录执行。成功时显示 16 个关节、18 个网格、0 个执行器；0 个执行器是当前尚未配置控制的预期状态。
 
 ## 在另一台电脑复现
 

@@ -11,7 +11,7 @@ git clone https://github.com/M2Lab-Robotics/Unitree-As2w-research.git
 cd Unitree-As2w-research
 ```
 
-模型信息见 [docs/model.md](docs/model.md)。当前笔记本打开查看器：
+模型信息见 [docs/model.md](docs/model.md)。安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 后，在仓库根目录打开查看器：
 
 ```bash
 uv sync --locked
@@ -40,7 +40,7 @@ references.lock.json  本次参考的上游提交与具体文件
 
 具体参考版本见 [references.lock.json](references.lock.json)。这两个仓库放在本仓库外部；当前仅记录参考版本，没有复制上游实现。后续如引入上游代码，应保留原版权与许可证声明。
 
-本机已克隆的 robot_lab 是 3.0.0，文档对应 Isaac Lab 3.0.0、Python 3.12，默认说明采用 uv。当前 rl_sar 文档注明 Python 版本暂停维护。这些是参考版本的现状，不表示本项目已安装训练环境或改用 C++；训练环境与 Python 部署方案在对应步骤单独验证。
+记录的 robot_lab 参考版本为 3.0.0，文档对应 Isaac Lab 3.0.0、Python 3.12，默认说明采用 uv。记录的 rl_sar 版本文档注明 Python 版本暂停维护。训练环境与 Python 部署方案在对应步骤单独验证。
 
 ## 按步骤推进
 
@@ -50,4 +50,4 @@ references.lock.json  本次参考的上游提交与具体文件
 4. **策略与仿真对齐**：固定观测、动作、归一化、关节顺序和周期，用实际部署推理代码完成 sim-to-sim 验证。
 5. **实机适配**：确认 AS2W 交付接口与电机映射，再分阶段接入 Python SDK 和控制权切换。
 
-每一步验证后单独提交到 GitHub。笔记本负责开发、CPU 仿真和部署；训练环境建立在服务器。本项目不依赖另一个 `as2wresearch` 工程，后续只添加当前步骤需要的文件。
+每一步验证后单独提交到 GitHub。开发电脑负责代码开发、CPU 仿真和部署；训练环境建立在服务器。项目可以克隆到任意目录，环境与命令均以仓库根目录为基准，后续只添加当前步骤需要的文件。
