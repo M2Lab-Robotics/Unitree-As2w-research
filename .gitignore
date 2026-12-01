@@ -72,3 +72,11 @@ exports/
 *.bag
 *.db3
 *.mcap
+
+# Generated simulation conversions and policy artifacts
+*.usd
+*.usda
+*.usdc
+*.mjb
+*.log
+deploy/configs/*.local.yaml

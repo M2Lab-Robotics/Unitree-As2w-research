@@ -1,0 +1,451 @@
+{
+  "files": [
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/mdp/terminations.py",
+      "destination": "training/as2w_tasks/mdp/terminations.py",
+      "source_sha256": "062594f9c6114b2e0af4f408f050236c05c0106f4414daa8d19c41a448b10bf5",
+      "integrated_sha256": "062594f9c6114b2e0af4f408f050236c05c0106f4414daa8d19c41a448b10bf5",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/mdp/events.py",
+      "destination": "training/as2w_tasks/mdp/events.py",
+      "source_sha256": "03776f524d9cf2da579a250ac60358b2ceb0e24359448137cc8c83c1aceaf75b",
+      "integrated_sha256": "291bcbeea4c036554b5f405a9b0f9bdfd8f68f84042bec395b6d885e11dfb608",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/mdp/commands.py",
+      "destination": "training/as2w_tasks/mdp/commands.py",
+      "source_sha256": "dff8240015ef0f0b2f81dc97bc8b76dceff65a1a5b9cdfff05e44e871b7ae1fa",
+      "integrated_sha256": "e153e61a318ad3ca49d03fad1fddd6777d1e344bd40724c88f05eb6d5111a515",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/mdp/rewards.py",
+      "destination": "training/as2w_tasks/mdp/rewards.py",
+      "source_sha256": "727b115372f691c6c0b864b6a7a3ece5ca20007a503c32fd856b3fb7afeae654",
+      "integrated_sha256": "7b4b0de52a79db5976daa358baca6aca3df148ad2af5eeee955bc2456a2ce425",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/mdp/__init__.py",
+      "destination": "training/as2w_tasks/mdp/__init__.py",
+      "source_sha256": "9594b561264ed6795d5a5e425183c6850d8c75257770781d70bfb6640354ee9a",
+      "integrated_sha256": "c2a0162500d13ea49b7ea7f54b90f87508fb2eeb1db79db20594beafaab07780",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/mdp/curriculums.py",
+      "destination": "training/as2w_tasks/mdp/curriculums.py",
+      "source_sha256": "7d2784614f66140539422fa7efa636e40c713c65f937375fe11c5ef1c721fcc4",
+      "integrated_sha256": "f3aa18d0cf4c603aefee428dadfaf748fe5ea4b6c8850760d92c0a899bb2098a",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/mdp/actions.py",
+      "destination": "training/as2w_tasks/mdp/actions.py",
+      "source_sha256": "55ed38b1b3eb212e13b344cf553023b40bea96fcaae5972fb1fbe6c903b4a037",
+      "integrated_sha256": "67507f9137606f0f31ce6a1d589d91e272ec1c0ae0ed3145edd3010d6b056fdd",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/mdp/observations.py",
+      "destination": "training/as2w_tasks/mdp/observations.py",
+      "source_sha256": "9f57310ce32bb433f0259076d0eaeda9977afd6e2c06ac659dfbb589d17c55aa",
+      "integrated_sha256": "94cd0eb49704ea737fab4c821f724dd1ffb2bcc0541f79f092d95b4799792f99",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/terrains/__init__.py",
+      "destination": "training/as2w_tasks/terrains/__init__.py",
+      "source_sha256": "74354838d305c5ea3b1e707c0be76a3bffa38b491babc79c1b23f2bb256e6b16",
+      "integrated_sha256": "d577f3e289e2ceb7ffbb2143083e8b52c4ae0420e09884292c3b7f3989c9218a",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/terrains/custom_terrains_cfg.py",
+      "destination": "training/as2w_tasks/terrains/custom_terrains_cfg.py",
+      "source_sha256": "578a9cc4d0c671feac282c4aeb50db75aa91b4a598714bd0ec80984c94a4f249",
+      "integrated_sha256": "392405d573b7e220f533a9b300a67775fbf4f58cc9d84341669568eac941eaba",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/terrains/custom_terrains.py",
+      "destination": "training/as2w_tasks/terrains/custom_terrains.py",
+      "source_sha256": "ad67a72389a5b907d9619d616d345ee47d073cad730e097cecf7f2c7121c07c6",
+      "integrated_sha256": "a321d5b7467085451e9108f2a3d853ff7c7e1a60c29b794fd954b75b51b682a6",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/__init__.py",
+      "destination": "training/loco_rl/__init__.py",
+      "source_sha256": "b089a78ff52b06954749f5cbc5204e5d772f99f42ebccbca1281270aa19bca0f",
+      "integrated_sha256": "b089a78ff52b06954749f5cbc5204e5d772f99f42ebccbca1281270aa19bca0f",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/utils/neptune_utils.py",
+      "destination": "training/loco_rl/utils/neptune_utils.py",
+      "source_sha256": "1a30b7fe45ce1ba9be52c07d050678a23fe57e61ae25465af4159c93af195d40",
+      "integrated_sha256": "1a30b7fe45ce1ba9be52c07d050678a23fe57e61ae25465af4159c93af195d40",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/utils/utils.py",
+      "destination": "training/loco_rl/utils/utils.py",
+      "source_sha256": "39537dabdc26e3f756163fa1d923a293891c428694ca49a3814d8836c03a79de",
+      "integrated_sha256": "39537dabdc26e3f756163fa1d923a293891c428694ca49a3814d8836c03a79de",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/utils/__init__.py",
+      "destination": "training/loco_rl/utils/__init__.py",
+      "source_sha256": "2e407f50cb40043ab4b9690c10465a59ed4bbba714ff18670ac0aca8552a39b6",
+      "integrated_sha256": "2e407f50cb40043ab4b9690c10465a59ed4bbba714ff18670ac0aca8552a39b6",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/utils/wandb_utils.py",
+      "destination": "training/loco_rl/utils/wandb_utils.py",
+      "source_sha256": "b7ad43292aa27cc4edb56284039e99e0537bfc5be6708663e5cc1e733e925aa9",
+      "integrated_sha256": "b7ad43292aa27cc4edb56284039e99e0537bfc5be6708663e5cc1e733e925aa9",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/utils/config_utils.py",
+      "destination": "training/loco_rl/utils/config_utils.py",
+      "source_sha256": "8544a058e273c9c9cdac31f85e3c86851fbb3d6120f35587445ff4da0c028161",
+      "integrated_sha256": "8544a058e273c9c9cdac31f85e3c86851fbb3d6120f35587445ff4da0c028161",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/modules/actor_critic.py",
+      "destination": "training/loco_rl/modules/actor_critic.py",
+      "source_sha256": "ec9c0ae2a410a14a4b79ad8d949d5c6f01783d9186b3f68490f80867feb565bd",
+      "integrated_sha256": "c5623f89297fccef686287d8e9d5a2a32168b955629a0db3d01acb0e7d669ac8",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/modules/rnd.py",
+      "destination": "training/loco_rl/modules/rnd.py",
+      "source_sha256": "105c1a7d790fc177c8e91dd0a45f484a31ece05f015f7fbe5a77bc30f8f252e6",
+      "integrated_sha256": "105c1a7d790fc177c8e91dd0a45f484a31ece05f015f7fbe5a77bc30f8f252e6",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/modules/unified_actor_critic.py",
+      "destination": "training/loco_rl/modules/unified_actor_critic.py",
+      "source_sha256": "736bbb234e8ec4140bebd469cd00716d3a53d956a396f705b4b785b912d5bb45",
+      "integrated_sha256": "453f54da03ed9cd88c548c08bb35ac6849eb33ac6390bb0377e7b4996d078f5b",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/modules/normalizer.py",
+      "destination": "training/loco_rl/modules/normalizer.py",
+      "source_sha256": "f52677617f729c21c7440fd52d69b7e570313836a9deb21519425b806043a311",
+      "integrated_sha256": "f52677617f729c21c7440fd52d69b7e570313836a9deb21519425b806043a311",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/modules/actor_critic_pre_encoder_rnn_encoder.py",
+      "destination": "training/loco_rl/modules/actor_critic_pre_encoder_rnn_encoder.py",
+      "source_sha256": "2d9e5d65c056bf5e0f04697b3ff946f39bb23cb2542f2e6b495526ade39b1dea",
+      "integrated_sha256": "b05c23afd051d67845cf5ac2e9e8e139ee8c3e81604d5ad63ee1c7be9d9d75c9",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/modules/__init__.py",
+      "destination": "training/loco_rl/modules/__init__.py",
+      "source_sha256": "576ebfbac53c9fef315b4baaca38175d838371ad2a405de5f5f0fb48bb8c0358",
+      "integrated_sha256": "576ebfbac53c9fef315b4baaca38175d838371ad2a405de5f5f0fb48bb8c0358",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/modules/actor_critic_encoder.py",
+      "destination": "training/loco_rl/modules/actor_critic_encoder.py",
+      "source_sha256": "4ce58c03eee6308eaa1dc0573d6256d59d336fe50e446240b990227730e9499d",
+      "integrated_sha256": "98be9bdd722f65c62630bc2aa51b8d3980d807c3579fa1d51117a45cb51c3800",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/modules/actor_critic_rnn_encoder.py",
+      "destination": "training/loco_rl/modules/actor_critic_rnn_encoder.py",
+      "source_sha256": "cce833cd9de66ddf836e077b83caa78040a19ad713a2b645b6aaf3705a30cfe3",
+      "integrated_sha256": "0ec884eac6edc6568c2da6965522670b220139097df230a3b738803ba8987054",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/modules/actor_critic_recurrent.py",
+      "destination": "training/loco_rl/modules/actor_critic_recurrent.py",
+      "source_sha256": "6e574eca3c60e1da56881d20857f0fe130a83144bf01ae872bd43a3b6f97bdd9",
+      "integrated_sha256": "6e574eca3c60e1da56881d20857f0fe130a83144bf01ae872bd43a3b6f97bdd9",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/models/cnn_2d.py",
+      "destination": "training/loco_rl/models/cnn_2d.py",
+      "source_sha256": "92e5fc8b120a25f42b8b7739c8a937e2c3f3ede2e1b53536bf9216c3622c4cf8",
+      "integrated_sha256": "e91f651011431abd57e7c35f6cb568e2029330441af6b40f437c78a40b41c23a",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/models/activation.py",
+      "destination": "training/loco_rl/models/activation.py",
+      "source_sha256": "bd41cbfad7ad867207273880b6077a4110a63030e538276cb921f4885bbf49a7",
+      "integrated_sha256": "9bb037c35c81053f8b9a1741e15d77286383a01667c07839990fea97753c9dda",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/models/memory_module.py",
+      "destination": "training/loco_rl/models/memory_module.py",
+      "source_sha256": "a774a967d5a24332d8e67c4dd9187d0be2c8c2d8f7e93ca40603fe32ea870a97",
+      "integrated_sha256": "849e76bce0a6a986d716dd3c8ceebacfea2fa80740ffab999c5de40ba65e3072",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/models/mlp.py",
+      "destination": "training/loco_rl/models/mlp.py",
+      "source_sha256": "889d9ab3f74124de031ac978506c155a59eeb19909e1a5c00a72da951b66060b",
+      "integrated_sha256": "1729e2eceb54100beb541ed742c6b4d9dff099db35373ae8ddc1b7bd0fee9739",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/models/__init__.py",
+      "destination": "training/loco_rl/models/__init__.py",
+      "source_sha256": "60f02662e8b3d56e3e74e2e5e93bda99807c7ead860ac1bc75a9e9dff03ed821",
+      "integrated_sha256": "60f02662e8b3d56e3e74e2e5e93bda99807c7ead860ac1bc75a9e9dff03ed821",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/models/model_generation.py",
+      "destination": "training/loco_rl/models/model_generation.py",
+      "source_sha256": "69fbba1afea6a2aef5347fa8c57d3850e2ed42def5393a06587be03d75664d8c",
+      "integrated_sha256": "bad507a7e5dca19caea5361646060bc0d0bdb48f4ac598030fc2fe9ac7cf27a5",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/models/model_cfg.py",
+      "destination": "training/loco_rl/models/model_cfg.py",
+      "source_sha256": "ded7fa07f4be4ce58006f8f32204f9b05ee6abbf330b012db5f77b43a97f7e0b",
+      "integrated_sha256": "eff87d306c1dfb7afdff3452d58fcbb980ee18ce37244c47fe72e8fb2550ffa5",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/models/rnn.py",
+      "destination": "training/loco_rl/models/rnn.py",
+      "source_sha256": "b55a71f83b1cd296adf5afcf44366a8d38a6213da992f62e8af2ac8bdc6a1137",
+      "integrated_sha256": "73fc80fb35187015ba20267f0cc7c951e88f62affb4ef2ea3a0ff1f2e2eb97f9",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/algorithms/ppo.py",
+      "destination": "training/loco_rl/algorithms/ppo.py",
+      "source_sha256": "0ff2c373c56d47431dfbc7562b929b216a2f151ae8919486a80ff8c003697f24",
+      "integrated_sha256": "4ce930f2f8ad5d91131f004bfcc9f74b1ad5348683931743f58993c751c53fe1",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/algorithms/__init__.py",
+      "destination": "training/loco_rl/algorithms/__init__.py",
+      "source_sha256": "05047e8c1e7679d208a8a8b6d3b0a13ed55d557e13cee10b96c2a8f48fef2992",
+      "integrated_sha256": "05047e8c1e7679d208a8a8b6d3b0a13ed55d557e13cee10b96c2a8f48fef2992",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/env/vec_env.py",
+      "destination": "training/loco_rl/env/vec_env.py",
+      "source_sha256": "4cea1f22d498d76d00ef34facbf0abec256ce4266f679fb9dd185641bdca778b",
+      "integrated_sha256": "4cea1f22d498d76d00ef34facbf0abec256ce4266f679fb9dd185641bdca778b",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/env/__init__.py",
+      "destination": "training/loco_rl/env/__init__.py",
+      "source_sha256": "8b187dca6d7ca5f9f4ab6a8c30218ca7bd6d3f952706526cad4ae156d1541870",
+      "integrated_sha256": "8b187dca6d7ca5f9f4ab6a8c30218ca7bd6d3f952706526cad4ae156d1541870",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/runners/on_policy_runner.py",
+      "destination": "training/loco_rl/runners/on_policy_runner.py",
+      "source_sha256": "6889326001a4fb6259fff8b191958b7842638edc952522474562922339a58022",
+      "integrated_sha256": "6889326001a4fb6259fff8b191958b7842638edc952522474562922339a58022",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/runners/__init__.py",
+      "destination": "training/loco_rl/runners/__init__.py",
+      "source_sha256": "661b14b7160ee0d7f30c234e9885875ac5d5686897c5bc22bdec875189d27075",
+      "integrated_sha256": "661b14b7160ee0d7f30c234e9885875ac5d5686897c5bc22bdec875189d27075",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/storage/rollout_storage.py",
+      "destination": "training/loco_rl/storage/rollout_storage.py",
+      "source_sha256": "6e973674221255ee1c4d0b34ea264e057348eaaeef9f3d8b109c8e3b74ea0bd0",
+      "integrated_sha256": "92468348286bd71d7304f0ec487c235454f2b051b1f2863a57a9050862b2c7e6",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/storage/__init__.py",
+      "destination": "training/loco_rl/storage/__init__.py",
+      "source_sha256": "599a712105321c64423e65777d709ace050ef46d5f98b8791d697b9c4e55106e",
+      "integrated_sha256": "599a712105321c64423e65777d709ace050ef46d5f98b8791d697b9c4e55106e",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/scripts/train.py",
+      "destination": "training/scripts/train.py",
+      "source_sha256": "7fcbe74fd9608edd0c7d534f7c384e9725d2660fb74996c1b6ca839b4fb2a5d5",
+      "integrated_sha256": "859f950e71a96e640fbfea3ebf47644cb48fb3de4184427c90ee8e0683aaae88",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/scripts/play.py",
+      "destination": "training/scripts/play.py",
+      "source_sha256": "a9ff1801475b2f841157687c0b4b28102905c1173d36666f31d6f36047598f39",
+      "integrated_sha256": "4c04072b8a791b22bbf5e6ec4b5469e4a53fdb6985c49c3f469090d24cf94ff5",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/scripts/cli_args.py",
+      "destination": "training/scripts/cli_args.py",
+      "source_sha256": "663e566bcfa8f2ab593d2c84c6944c4c904d98b68c93cfa73427068d194cece7",
+      "integrated_sha256": "f80c285d452a64ecfe1dcf7f1a70eb4c84fe3bfed5444b69b83725b0c0909fed",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/config/go2w/locomotion_env_cfg.py",
+      "destination": "training/as2w_tasks/config/as2w/locomotion_env_cfg.py",
+      "source_sha256": "ef8bfd48c73cd0d89ef64f3434911596956e1dea08bf19d3188f87ad84835451",
+      "integrated_sha256": "02f828281fd63d36ae4a9abeb1bdb8726220796ad93a31ad7b91ef849fd02291",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/config/go2w/agents/rsl_rl_ppo_cfg.py",
+      "destination": "training/as2w_tasks/config/as2w/agents/rsl_rl_ppo_cfg.py",
+      "source_sha256": "2824c387445e6faf8de74a48ae898480e7e78c2240ecb8eacd83d98f490e2dd5",
+      "integrated_sha256": "6dc1526f46949fe7686b60b022698ad2a473a3ac53b6def3b23e41bc562bed7e",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/config/go2w/agents/__init__.py",
+      "destination": "training/as2w_tasks/config/as2w/agents/__init__.py",
+      "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "integrated_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "modified": false
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "locowheeledlegged/assets/go2w.py",
+      "destination": "training/as2w_tasks/assets/as2w.py",
+      "source_sha256": "797bb2c01ff952d12053ec44ca88cb986e65495dd99d06cd03ea40aab1f57265",
+      "integrated_sha256": "d27a7f7e878f304429e110c0d6baf3ea6c7554feca9c1cc3c281e03cfd4a71e4",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "deploy_real/common/remote_controller.py",
+      "destination": "deploy/common/remote_controller.py",
+      "source_sha256": "a4d6d7f4de40d48536565f346b2a86c5050a4fe59eef7dc02d833bc49948bd93",
+      "integrated_sha256": "be3672e098f2fc0fe93fc681d8b997c30441b62b8eca21e73873bf34636e0455",
+      "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "deploy_real/model_actor_critic.py",
+      "destination": "deploy/common/model_actor_critic.py",
+      "source_sha256": "92a517b255f748f3948e352d8cd982fc43ce38d09ce59aa7ca74c4fb69bf1fa3",
+      "integrated_sha256": "65eeb4ab846055845b27f266ab3a602eba9307730635c0608a355b914c35aa7f",
+      "modified": true
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "policy/go2w/robot_lab/config.yaml",
+      "destination": "deploy/configs/as2w.yaml",
+      "source_sha256": "78a1cb6a536ad14e322e4a9c69daf67bdb16d19b5b17fa09723dee04cad91879",
+      "integrated_sha256": "793f9b3d8d8daf8dd5ddce9ef42d36d442ebc05f721a4d4ff497b086db96bd09",
+      "modified": true
+    },
+    {
+      "upstream": "robot_lab",
+      "source": "source/robot_lab/robot_lab/tasks/manager_based/locomotion/velocity/mdp/observations.py",
+      "destination": "training/as2w_tasks/mdp/robot_lab_observations.py",
+      "source_sha256": "738d33ab3090ec15824964d67e61d3d6b9c04b47381df27dc28e3eb8f7425f6a",
+      "integrated_sha256": "ac7801868ee307a4cd1c2be1adc2b4fd03fde59e10611b7715001b4c1d13e5e1",
+      "modified": true
+    },
+    {
+      "upstream": "robot_lab",
+      "source": "LICENSE",
+      "destination": "licenses/robot_lab-Apache-2.0.txt",
+      "source_sha256": "dab01dca084ffa02bc9bb1bbfdbaf2a826a5da3ae4053d710cb1352b564bd352",
+      "integrated_sha256": "dab01dca084ffa02bc9bb1bbfdbaf2a826a5da3ae4053d710cb1352b564bd352",
+      "modified": false
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "LICENSE",
+      "destination": "licenses/rl_sar-Apache-2.0.txt",
+      "source_sha256": "6c18491053290fe1bada9775674b2b14493c4f0fdeab41e013dd5d4c82461d57",
+      "integrated_sha256": "6c902f2125ac13341ec3bd7a8e2a06550926b58a056a7a223172e6501370b70b",
+      "modified": true
+    }
+  ],
+  "adapted_glue": [
+    "deploy/common/runtime.py",
+    "deploy/sim_to_sim.py",
+    "deploy/sim_to_real.py",
+    "training/scripts/export_policy.py"
+  ],
+  "note": "Original file notices are preserved. source_sha256 refers to the recorded upstream version; integrated_sha256 records this integration."
+}

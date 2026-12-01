@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "recorded_date": "2026-12-01",
-  "purpose": "Source references for incremental AS2W development; not an installed dependency lock or a claim of cross-version policy compatibility.",
+  "purpose": "In-repository imported code provenance. See docs/imported-files.json for file-level source hashes.",
   "repositories": {
     "robot_lab": {
       "url": "https://github.com/fan-ziqi/robot_lab.git",
@@ -15,7 +15,7 @@
         "source/robot_lab/robot_lab/tasks/manager_based/locomotion/velocity/config/wheeled/unitree_go2w/agents/rsl_rl_ppo_cfg.py"
       ],
       "notes": "Local checkout README targets Isaac Lab 3.0.0 and Python 3.12, with uv instructions. Server setup is not yet validated.",
-      "role": "supplementary_reference"
+      "role": "wheel_observation_masking_and_leg_wheel_split"
     },
     "rl_sar": {
       "url": "https://github.com/fan-ziqi/rl_sar.git",
@@ -28,13 +28,12 @@
         "src/rl_sar/fsm_robot/fsm_go2w.hpp"
       ],
       "notes": "README says the Python version is temporarily unmaintained. Go2W policy parameters and motor mappings are references only, not AS2W deployment settings.",
-      "role": "supplementary_reference"
+      "role": "deployment_configuration_contract"
     },
     "LocoWheeledLegged": {
       "url": "https://github.com/zhaozijie2022/LocoWheeledLegged.git",
       "commit": "015b8230b1a21331ab6d2b054a2ef8f1e435db84",
-      "role": "primary_framework",
-      "submodule_path": "third_party/LocoWheeledLegged",
+      "role": "training_ppo_actions_and_python_deployment",
       "reference_files": [
         "README_CN.md",
         "locowheeledlegged/assets/go2w.py",
@@ -46,7 +45,7 @@
         "deploy_real/deploy_real.py",
         "deploy_real/configs/go2w.yaml"
       ],
-      "notes": "Pinned upstream submodule. Server is not configured; training and hardware deployment are not validated. The current local uv environment is for model visualization only."
+      "notes": "Selected files copied and adapted in training/ and deploy/. No runtime submodule dependency. Server training and physical AS2W execution remain unverified."
     }
   }
 }

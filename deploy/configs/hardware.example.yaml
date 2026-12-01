@@ -1,0 +1,16 @@
+# Fill only from verified AS2W delivery information. Never infer SDK indices from URDF order.
+verified: false
+motor_indices: null
+motor_signs: null
+position_offsets: null
+motor_modes: null
+mode_pr: null
+mode_machine: null
+command_topic: null
+state_topic: rt/lowstate
+state_timeout: 0.1
+settle_seconds: 3.0
+max_inference_seconds: 0.02
+damping_kd: null
+imu_frame: null
+torque_limits: null

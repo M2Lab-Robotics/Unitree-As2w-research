@@ -4,7 +4,7 @@
 
 ## 独立项目环境
 
-本项目使用 uv 管理自己的 `.venv/`。当前只安装模型查看所需的 MuJoCo 和 NumPy 及其依赖，服务器训练环境后续单独配置。
+本项目使用 uv 管理自己的 `.venv/`。本地环境包含 MuJoCo、NumPy、ONNX Runtime 和配置读取依赖；模型查看与 sim-to-sim 共用此环境，服务器训练环境后续单独配置。
 
 - `pyproject.toml`：直接依赖、Python 版本范围和包索引配置。
 - `uv.lock`：包括间接依赖的锁文件，提交到 GitHub。

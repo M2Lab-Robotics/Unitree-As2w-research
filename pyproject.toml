@@ -1,11 +1,13 @@
 [project]
 name = "unitree-as2w-research"
 version = "0.1.0"
-description = "AS2W model visualization and incremental locomotion research"
+description = "AS2W reinforcement learning, MuJoCo validation and Python deployment"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "mujoco==3.3.6",
     "numpy==2.2.6",
+    "onnxruntime==1.23.2",
+    "pyyaml==6.0.3",
 ]
 
 [tool.uv]
@@ -15,3 +17,9 @@ package = false
 name = "tsinghua"
 url = "https://pypi.tuna.tsinghua.edu.cn/simple"
 default = true
+
+[dependency-groups]
+dev = [
+    "onnx==1.19.1",
+    "pytest==8.4.2",
+]
