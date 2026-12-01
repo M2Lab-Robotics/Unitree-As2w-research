@@ -1,3 +1,0 @@
-# Local URDF preview only; separate from future server training dependencies.
-mujoco==3.3.6
-numpy==2.2.6

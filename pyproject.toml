@@ -1,0 +1,17 @@
+[project]
+name = "unitree-as2w-research"
+version = "0.1.0"
+description = "AS2W model visualization and incremental locomotion research"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "mujoco==3.3.6",
+    "numpy==2.2.6",
+]
+
+[tool.uv]
+package = false
+
+[[tool.uv.index]]
+name = "tsinghua"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true

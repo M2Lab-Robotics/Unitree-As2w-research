@@ -2,38 +2,63 @@
 
 本步骤用 MuJoCo Python 查看厂家 URDF，不修改 `as2w_model/` 中的文件。先确认外形、比例和显示姿态，后续再增加浮动基座、地面、执行器和控制。
 
-## 当前笔记本运行
+## 独立项目环境
 
-本机已有包含 MuJoCo 的环境，可以直接复用，不需要依赖旧项目的工具：
+本项目使用 uv 管理自己的 `.venv/`。当前只安装模型查看所需的 MuJoCo 和 NumPy 及其依赖，服务器训练环境后续单独配置。
+
+- `pyproject.toml`：直接依赖、Python 版本范围和包索引配置。
+- `uv.lock`：包括间接依赖的锁文件，提交到 GitHub。
+- `.python-version`：指定 Python 3.12。
+- `.venv/`：本机安装结果，已被 Git 忽略，不提交。
+
+当前包索引使用清华 PyPI 镜像，因为本机访问 PyPI 主站出现 TLS 握手失败。索引地址记录在 `pyproject.toml` 和锁文件中；更换索引需要同步更新锁文件。环境不依赖另一个项目、共享环境目录或工作区激活脚本。
+
+当前笔记本已安装 uv 0.13.10 到 `~/.local/bin/uv`。如果当前终端提示找不到 `uv`，先运行一次：
 
 ```bash
-source ~/robotics/activate.sh as2w
-cd ~/robotics/Unitree-As2w-research
-python scripts/view_model.py
+export PATH="$HOME/.local/bin:$PATH"
 ```
+
+## 运行查看器
+
+```bash
+cd ~/robotics/Unitree-As2w-research
+uv sync --locked
+uv run --locked python scripts/view_model.py
+```
+
+无需手动激活环境；`uv run` 自动使用本项目的 `.venv`。修改依赖时使用 `uv add 包名`，并一起提交 `pyproject.toml` 和更新的 `uv.lock`。
 
 在桌面终端运行会打开窗口。左键拖动旋转视角，右键拖动平移，滚轮缩放；关闭窗口退出。先看四条腿、四个轮、机身与上装是否完整，左右和前后位置是否符合实物。
 
 没有桌面或只想确认能导入时：
 
 ```bash
-python scripts/view_model.py --headless
+uv run --locked python scripts/view_model.py --headless
 ```
 
 脚本根据自身位置定位模型，从其他工作目录启动也可以。成功时显示 16 个关节、18 个网格、0 个执行器；0 个执行器是当前尚未配置控制的预期状态。
 
-## 另一台已安装 Conda 的电脑
+## 在另一台电脑复现
 
-只做模型查看时，可以建立独立环境；服务器的训练依赖后续单独配置：
+先按 [uv 官方安装说明](https://docs.astral.sh/uv/getting-started/installation/) 安装 uv，然后：
 
 ```bash
-conda create -n as2w-view python=3.12 pip
-conda activate as2w-view
-python -m pip install -r requirements-viewer.txt
-python scripts/view_model.py
+git clone https://github.com/M2Lab-Robotics/Unitree-As2w-research.git
+cd Unitree-As2w-research
+uv sync --locked
+uv run --locked python scripts/view_model.py
 ```
 
-这些是复现命令，本步骤没有在当前笔记本安装 Conda 或新建环境。
+uv 会寻找符合 `.python-version` 的解释器，必要时下载 Python。图形窗口仍需要本机可用的桌面与 OpenGL 驱动；Python 依赖锁文件不包含系统图形驱动。
+
+在 IDE 中选择本项目 `.venv/bin/python` 作为解释器。若想手动激活，也可以使用标准虚拟环境入口：
+
+```bash
+source .venv/bin/activate
+python scripts/view_model.py
+deactivate
+```
 
 ## 导入设置与范围
 
@@ -48,7 +73,7 @@ python scripts/view_model.py
 
 ## 本次验证（2026-12-01）
 
-- 使用本机 MuJoCo 3.3.6 完成无窗口导入：16 个关节、18 个网格、0 个执行器，body 位置均为有限值。
+- 使用项目独立 `.venv` 中的 MuJoCo 3.3.6 完成无窗口导入：16 个关节、18 个网格、0 个执行器，body 位置均为有限值。
 - 显示姿态在全部有界关节的 URDF 限位内。
 - 使用 EGL 离屏渲染 640×480 图像，并检查机身、四腿及四轮均显示；这不替代实物比例和轴向核对。
 - 原始 URDF/STL 没有变更。桌面交互窗口需在本机终端按上述命令打开，本次未自动启动该窗口。

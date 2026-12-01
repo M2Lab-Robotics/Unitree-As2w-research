@@ -14,11 +14,11 @@ cd Unitree-As2w-research
 模型信息见 [docs/model.md](docs/model.md)。当前笔记本打开查看器：
 
 ```bash
-source ~/robotics/activate.sh as2w
-python scripts/view_model.py
+uv sync --locked
+uv run --locked python scripts/view_model.py
 ```
 
-安装依赖、无窗口运行和显示范围见 [模型可视化说明](docs/visualization.md)。查看器不推进物理时间，也不连接机器人。
+本项目使用 uv 管理自己的 `.venv/`，依赖在 `pyproject.toml` 声明并由 `uv.lock` 锁定，Python 版本为 3.12。首次安装 uv、无窗口运行和显示范围见 [模型可视化说明](docs/visualization.md)。查看器不推进物理时间，也不连接机器人。
 
 ## 目录
 
@@ -27,7 +27,9 @@ as2w_model/            原始 URDF 与 STL 网格
 docs/model.md         模型清点、关节顺序和待确认事项
 docs/visualization.md 模型导入与可视化用法
 scripts/view_model.py MuJoCo 静态模型查看器
-requirements-viewer.txt 查看器 Python 依赖
+pyproject.toml        项目 Python 依赖与 uv 配置
+uv.lock               完整 Python 依赖锁文件
+.python-version       项目 Python 版本
 references.lock.json  本次参考的上游提交与具体文件
 ```
 
