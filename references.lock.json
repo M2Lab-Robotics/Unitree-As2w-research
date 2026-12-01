@@ -14,7 +14,8 @@
         "source/robot_lab/robot_lab/tasks/manager_based/locomotion/velocity/config/wheeled/unitree_go2w/flat_env_cfg.py",
         "source/robot_lab/robot_lab/tasks/manager_based/locomotion/velocity/config/wheeled/unitree_go2w/agents/rsl_rl_ppo_cfg.py"
       ],
-      "notes": "Local checkout README targets Isaac Lab 3.0.0 and Python 3.12, with uv instructions. Server setup is not yet validated."
+      "notes": "Local checkout README targets Isaac Lab 3.0.0 and Python 3.12, with uv instructions. Server setup is not yet validated.",
+      "role": "supplementary_reference"
     },
     "rl_sar": {
       "url": "https://github.com/fan-ziqi/rl_sar.git",
@@ -26,7 +27,26 @@
         "policy/go2w/robot_lab/config.yaml",
         "src/rl_sar/fsm_robot/fsm_go2w.hpp"
       ],
-      "notes": "README says the Python version is temporarily unmaintained. Go2W policy parameters and motor mappings are references only, not AS2W deployment settings."
+      "notes": "README says the Python version is temporarily unmaintained. Go2W policy parameters and motor mappings are references only, not AS2W deployment settings.",
+      "role": "supplementary_reference"
+    },
+    "LocoWheeledLegged": {
+      "url": "https://github.com/zhaozijie2022/LocoWheeledLegged.git",
+      "commit": "015b8230b1a21331ab6d2b054a2ef8f1e435db84",
+      "role": "primary_framework",
+      "submodule_path": "third_party/LocoWheeledLegged",
+      "reference_files": [
+        "README_CN.md",
+        "locowheeledlegged/assets/go2w.py",
+        "locowheeledlegged/config/go2w/locomotion_env_cfg.py",
+        "locowheeledlegged/config/go2w/agents/rsl_rl_ppo_cfg.py",
+        "locowheeledlegged/scripts/train.py",
+        "locowheeledlegged/scripts/play.py",
+        "loco_rl/runners/on_policy_runner.py",
+        "deploy_real/deploy_real.py",
+        "deploy_real/configs/go2w.yaml"
+      ],
+      "notes": "Pinned upstream submodule. Server is not configured; training and hardware deployment are not validated. The current local uv environment is for model visualization only."
     }
   }
 }
