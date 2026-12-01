@@ -2,9 +2,9 @@
 
 M2Lab 的宇树 AS2W 轮足机器人运动控制项目。从现有 URDF 和网格开始，逐步完成模型验证、强化学习训练、MuJoCo 验证和实机部署。
 
-## 当前进度：第 2 步，导入与查看厂家模型
+## 当前进度：第 2 步，模型查看与基础接触仿真
 
-`as2w_model/` 保存厂家提供的原始 URDF 与 STL 网格。已完成模型清点与参考版本记录，并提供 MuJoCo 静态查看入口。当前还没有 AS2W 训练任务、已训练策略或实机控制程序。
+`as2w_model/` 保存厂家提供的原始 URDF 与 STL 网格。已完成模型清点与参考版本记录，并提供 MuJoCo 静态查看和无控制落地测试。当前还没有 AS2W 训练任务、已训练策略或实机控制程序；接触测试发现的初始自碰撞仍需处理。
 
 ```bash
 git clone https://github.com/M2Lab-Robotics/Unitree-As2w-research.git
@@ -20,13 +20,25 @@ uv run --locked python scripts/view_model.py
 
 本项目使用 uv 管理自己的 `.venv/`，依赖在 `pyproject.toml` 声明并由 `uv.lock` 锁定，Python 版本为 3.12。首次安装 uv、无窗口运行和显示范围见 [模型可视化说明](docs/visualization.md)。查看器不推进物理时间，也不连接机器人。
 
+重力与地面接触测试：
+
+```bash
+uv run --locked python scripts/simulate.py --seconds 10
+```
+
+当前没有站立控制，模型落地后塌下是预期现象。运行范围和已知碰撞问题见 [基础接触仿真](docs/simulation.md)。
+
 ## 目录
 
 ```text
 as2w_model/            原始 URDF 与 STL 网格
+as2w_model/as2w.xml   MuJoCo 机器人描述与浮动基座
+as2w_model/scene.xml  地面、重力与初始姿态
 docs/model.md         模型清点、关节顺序和待确认事项
 docs/visualization.md 模型导入与可视化用法
 scripts/view_model.py MuJoCo 静态模型查看器
+scripts/simulate.py   无控制重力与接触测试
+docs/simulation.md   基础仿真用法与待处理的碰撞问题
 pyproject.toml        项目 Python 依赖与 uv 配置
 uv.lock               完整 Python 依赖锁文件
 .python-version       项目 Python 版本
