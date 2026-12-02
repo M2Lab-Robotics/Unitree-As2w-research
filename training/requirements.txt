@@ -1,7 +1,7 @@
 # Supplementary packages; install through setup_server.sh with constraints.txt.
-PyYAML==6.0.3
+PyYAML==6.0.2
 GitPython==3.1.45
 tensorboard==2.20.0
-scipy==1.16.3
+scipy==1.15.3
 onnx==1.19.1
 onnxruntime==1.23.2

@@ -1,6 +1,11 @@
 # Official Isaac Lab 2.2.1 / Isaac Sim 5.0 baseline (Python 3.11).
-numpy==1.26.4
+numpy==1.26.0
 torch==2.7.0
 torchvision==0.22.0
 isaacsim==5.0.0
 rsl-rl-lib==2.3.3
+packaging==23.0
+pyyaml==6.0.2
+scipy==1.15.3
+click==8.1.7
+idna==3.10

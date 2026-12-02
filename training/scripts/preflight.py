@@ -72,8 +72,8 @@ def check_assets():
 def check_environment():
     assert sys.version_info[:2] == (3, 11), "训练需要独立的Python 3.11环境"
     assert platform.system() == "Linux" and platform.machine() == "x86_64"
-    expected = {"numpy": "1.26.4", "torch": "2.7.0", "torchvision": "0.22.0",
-                "isaacsim": "5.0.0", "rsl-rl-lib": "2.3.3"}
+    expected = {"numpy": "1.26.0", "torch": "2.7.0", "torchvision": "0.22.0",
+                "isaacsim": "5.0.0.0", "rsl-rl-lib": "2.3.3"}
     # Isaac Lab package version is taken from this exact engine checkout below.
     import tomllib
     lab = ROOT / ".deps/IsaacLab"

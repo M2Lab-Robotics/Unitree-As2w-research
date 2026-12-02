@@ -7,7 +7,7 @@
 | 组件 | 固定基线 |
 | --- | --- |
 | Python | 3.11 |
-| NumPy | 1.26.4 |
+| NumPy | 1.26.0 |
 | PyTorch / torchvision | 2.7.0 / 0.22.0，cu128 |
 | Isaac Sim | 5.0.0，含 all/extscache |
 | Isaac Lab | 2.2.1，提交 `c91a125c73c8b574878419a9583afc0b63b99f0a` |
