@@ -64,3 +64,46 @@ def test_engine_guard_resolves_native_order_and_rejects_observation_swap(reorder
     entity.joint_ids[0], entity.joint_ids[1] = entity.joint_ids[1], entity.joint_ids[0]
     with pytest.raises(ValueError, match="observation joint order"):
         check(env, cfg)
+
+
+def test_simplified_collisions_have_zero_self_penetration_in_working_poses():
+    import mujoco
+    cfg = load_config()
+    model = mujoco.MjModel.from_xml_path(str((ROOT / "as2w_model/plane_terrain.xml").resolve()))
+    data = mujoco.MjData(model)
+    for hip in (-0.25, 0.0, 0.25):
+        for thigh in (-0.5, 0.0, 0.7, 1.5):
+            for calf in (-2.4, -1.4, -0.9):
+                mujoco.mj_resetData(model, data)
+                data.qpos[2] = 0.8
+                for leg in ("FR", "FL", "RR", "RL"):
+                    for suf, val in (("hip", hip), ("thigh", thigh), ("calf", calf), ("foot", 0.0)):
+                        jid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, f"{leg}_{suf}")
+                        data.qpos[model.jnt_qposadr[jid]] = val
+                mujoco.mj_forward(model, data)
+                penetrations = [data.contact[i].dist for i in range(data.ncon) if data.contact[i].dist < 0]
+                assert not penetrations, f"Self-collision at hip={hip}, thigh={thigh}, calf={calf}: {penetrations}"
+
+
+def test_front_shoulders_clear_head_across_full_hip_limits():
+    import mujoco
+    model = mujoco.MjModel.from_xml_path(str((ROOT / "as2w_model/as2w.xml").resolve()))
+    data = mujoco.MjData(model)
+    base_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "base_link")
+    jt_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "JT128")
+    # Head/neck/crown/chin/handle geoms (all base_link collision geoms except main torso[0]) + JT128
+    base_cols = [g for g in range(model.ngeom) if model.geom_bodyid[g] == base_id and model.geom_contype[g] != 0]
+    head_geoms = set(base_cols[1:] + [g for g in range(model.ngeom) if model.geom_bodyid[g] == jt_id and model.geom_contype[g] != 0])
+    fl_hip_adr = model.jnt_qposadr[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "FL_hip")]
+    fr_hip_adr = model.jnt_qposadr[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "FR_hip")]
+    for h in np.linspace(-0.785, 0.785, 17):
+        mujoco.mj_resetData(model, data)
+        data.qpos[2] = 2.0
+        data.qpos[fl_hip_adr] = h
+        data.qpos[fr_hip_adr] = -h
+        mujoco.mj_forward(model, data)
+        head_hits = [
+            data.contact[i].dist for i in range(data.ncon)
+            if data.contact[i].dist < -1e-4 and (data.contact[i].geom1 in head_geoms or data.contact[i].geom2 in head_geoms)
+        ]
+        assert not head_hits, f"False shoulder-to-head collision at hip={h:+.3f} rad: {head_hits}"

@@ -31,6 +31,29 @@ def check_assets():
         path = mesh.attrib["filename"]
         assert not Path(path).is_absolute() and "://" not in path, f"不可移植的 mesh 路径：{path}"
         assert (urdf_path.parent / path).is_file(), f"缺失 mesh：{path}"
+    sim_urdf_path = ROOT / "as2w_model/as2w_sim.urdf"
+    assert sim_urdf_path.is_file(), "缺失简化碰撞仿真模型：as2w_model/as2w_sim.urdf"
+    sim_urdf = ET.parse(sim_urdf_path).getroot()
+    sim_movable = {j.attrib["name"]: j for j in sim_urdf.findall("joint") if j.attrib["type"] != "fixed"}
+    assert set(sim_movable) == set(names), "as2w_sim.urdf 活动关节与策略配置不一致"
+    for name in names:
+        src_j, sim_j = movable[name], sim_movable[name]
+        assert sim_j.attrib["type"] == src_j.attrib["type"], name
+        assert sim_j.find("parent").attrib["link"] == src_j.find("parent").attrib["link"], name
+        assert sim_j.find("child").attrib["link"] == src_j.find("child").attrib["link"], name
+        np.testing.assert_allclose(np.fromstring(sim_j.find("axis").attrib["xyz"], sep=" "),
+                                   np.fromstring(src_j.find("axis").attrib["xyz"], sep=" "), err_msg=name)
+        np.testing.assert_allclose(np.fromstring(sim_j.find("origin").attrib["xyz"], sep=" "),
+                                   np.fromstring(src_j.find("origin").attrib["xyz"], sep=" "), err_msg=name)
+        if src_j.attrib["type"] == "revolute":
+            src_lim, sim_lim = src_j.find("limit"), sim_j.find("limit")
+            np.testing.assert_allclose([float(sim_lim.attrib["lower"]), float(sim_lim.attrib["upper"])],
+                                       [float(src_lim.attrib["lower"]), float(src_lim.attrib["upper"])], err_msg=name)
+    assert not sim_urdf.findall(".//collision//mesh"), "as2w_sim.urdf 碰撞体应使用简化几何体而非 STL 网格"
+    for mesh in sim_urdf.findall(".//visual//mesh"):
+        path = mesh.attrib["filename"]
+        assert not Path(path).is_absolute() and "://" not in path, f"不可移植的 mesh 路径：{path}"
+        assert (sim_urdf_path.parent / path).is_file(), f"缺失 mesh：{path}"
     for scene in ("plane_terrain.xml", "scene_terrain.xml"):
         path = ROOT / "as2w_model" / scene
         for element in ET.parse(path).getroot().iter():

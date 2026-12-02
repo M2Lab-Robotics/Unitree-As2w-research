@@ -132,3 +132,14 @@ def test_remote_velocity_is_bounded_and_has_deadband():
     np.testing.assert_allclose(command,[1.0,0.0,np.pi/4])
     with pytest.raises(ValueError,match="remote controller"):
         remote_velocity_command(SimpleNamespace(ly=float("nan"),lx=0,rx=0))
+
+
+def test_sim_to_sim_base_angular_velocity_uses_body_frame():
+    import mujoco
+    from deploy.sim_to_sim import base_angular_velocity, load_scene
+    cfg=load_config()
+    model,data=load_scene(cfg)
+    base=model.body(cfg["base_link"]).id
+    data.qvel[5]=1.0  # pure yaw rate around base_link +Z
+    mujoco.mj_forward(model,data)
+    np.testing.assert_allclose(base_angular_velocity(model,data,base),[0.0,0.0,1.0],atol=1e-6)

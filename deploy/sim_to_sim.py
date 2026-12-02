@@ -32,6 +32,13 @@ def load_scene(config, scene=None):
     return model, data
 
 
+def base_angular_velocity(model, data, base_id):
+    """Return base angular velocity in the geometric base_link frame (xmat), not the rotated inertia frame."""
+    vel = np.zeros(6)
+    mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_XBODY, base_id, vel, 1)
+    return vel[:3]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--policy", type=Path)
@@ -60,10 +67,9 @@ def main():
     def advance(step):
         nonlocal q_des, dq_des, max_contacts, warnings
         if runtime is not None and step % cfg["decimation"] == 0:
-            vel = np.zeros(6)
-            mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_BODY, base, vel, 1)
+            ang_vel = base_angular_velocity(model, data, base)
             q_des, dq_des = runtime.step(data.qpos[qadr], data.qvel[dadr],
-                                        data.xquat[base], vel[:3], args.command)
+                                        data.xquat[base], ang_vel, args.command)
         # Recompute feedback torques every physics tick, not just every policy tick.
         data.qfrc_applied[:] = 0
         if runtime is not None:
