@@ -219,3 +219,110 @@ def _randomize_prop_by_op(
             f"Unknown operation: '{operation}' for property randomization. Please use 'add', 'scale', or 'abs'."
         )
     return data
+
+
+def push_by_setting_velocity_subset(
+    env: ManagerBasedEnv,
+    env_ids: torch.Tensor,
+    velocity_range: dict[str, tuple[float, float]],
+    no_push_ratio: float = 0.25,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+):
+    """Apply random velocity pushes only to environments outside the protected no-push prefix subset."""
+    from isaaclab.envs.mdp.events import push_by_setting_velocity
+
+    cutoff = int(env.num_envs * no_push_ratio)
+    push_ids = env_ids[env_ids >= cutoff]
+    if push_ids.numel() == 0:
+        return
+    push_by_setting_velocity(env, push_ids, velocity_range=velocity_range, asset_cfg=asset_cfg)
+
+
+def _sample_vec3(ranges, n: int, num_bodies: int, device: torch.device) -> torch.Tensor:
+    out = torch.empty((n, num_bodies, 3), dtype=torch.float32, device=device)
+    for axis, (lo, hi) in enumerate(ranges):
+        out[:, :, axis] = math_utils.sample_uniform(lo, hi, (n, num_bodies), device=device)
+    return out
+
+
+def apply_sustained_external_force_torque(
+    env: ManagerBasedEnv,
+    env_ids: torch.Tensor | None,
+    force_range: tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
+    torque_range: tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
+    duration_range: tuple[float, float] = (0.1, 2.0),
+    cooldown_range: tuple[float, float] = (2.5, 5.5),
+    no_push_ratio: float = 0.25,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+):
+    """Apply randomized-duration sustained external force/torque pulses to environments outside a no-push prefix."""
+    asset: RigidObject | Articulation = env.scene[asset_cfg.name]
+    device = asset.device
+    num_envs = env.num_envs
+    num_bodies = len(asset_cfg.body_ids) if isinstance(asset_cfg.body_ids, list) else asset.num_bodies
+
+    state = getattr(env, "_as2w_sustained_push", None)
+    if state is None or state["is_active"].shape[0] != num_envs:
+        cutoff = int(num_envs * no_push_ratio)
+        lo, hi = cooldown_range
+        init_lo = min(max(1.0, lo), hi)
+        state = {
+            "push_mask": torch.arange(num_envs, device=device) >= cutoff,
+            "is_active": torch.zeros(num_envs, dtype=torch.bool, device=device),
+            "time_left": math_utils.sample_uniform(init_lo, hi, (num_envs,), device=device),
+            "forces": torch.zeros((num_envs, num_bodies, 3), dtype=torch.float32, device=device),
+            "torques": torch.zeros((num_envs, num_bodies, 3), dtype=torch.float32, device=device),
+        }
+        setattr(env, "_as2w_sustained_push", state)
+        all_ids = torch.arange(num_envs, device=device)
+        asset.set_external_force_and_torque(state["forces"], state["torques"], env_ids=all_ids, body_ids=asset_cfg.body_ids)
+        return
+
+    push_mask = state["push_mask"]
+    is_active = state["is_active"]
+    time_left = state["time_left"]
+    forces = state["forces"]
+    torques = state["torques"]
+
+    dirty = torch.zeros(num_envs, dtype=torch.bool, device=device)
+
+    # Clear residual external forces for freshly reset environments.
+    if hasattr(env, "episode_length_buf"):
+        just_reset = (env.episode_length_buf <= 1) & is_active
+        reset_ids = just_reset.nonzero(as_tuple=False).flatten()
+        if reset_ids.numel() > 0:
+            is_active[reset_ids] = False
+            forces[reset_ids] = 0.0
+            torques[reset_ids] = 0.0
+            init_lo = min(max(1.0, cooldown_range[0]), cooldown_range[1])
+            time_left[reset_ids] = math_utils.sample_uniform(init_lo, cooldown_range[1], (len(reset_ids),), device=device)
+            dirty[reset_ids] = True
+
+    time_left[push_mask] -= env.step_dt
+    expired = (time_left <= 0.0) & push_mask
+    expired_ids = expired.nonzero(as_tuple=False).flatten()
+    if expired_ids.numel() > 0:
+        was_active = is_active[expired_ids]
+        stop_ids = expired_ids[was_active]
+        start_ids = expired_ids[~was_active]
+        if stop_ids.numel() > 0:
+            is_active[stop_ids] = False
+            forces[stop_ids] = 0.0
+            torques[stop_ids] = 0.0
+            time_left[stop_ids] = math_utils.sample_uniform(
+                cooldown_range[0], cooldown_range[1], (len(stop_ids),), device=device
+            )
+        if start_ids.numel() > 0:
+            is_active[start_ids] = True
+            forces[start_ids] = _sample_vec3(force_range, len(start_ids), num_bodies, device)
+            torques[start_ids] = _sample_vec3(torque_range, len(start_ids), num_bodies, device)
+            time_left[start_ids] = math_utils.sample_uniform(
+                duration_range[0], duration_range[1], (len(start_ids),), device=device
+            )
+        dirty[expired_ids] = True
+
+    dirty_ids = dirty.nonzero(as_tuple=False).flatten()
+    if dirty_ids.numel() > 0:
+        asset.set_external_force_and_torque(
+            forces[dirty_ids], torques[dirty_ids], env_ids=dirty_ids, body_ids=asset_cfg.body_ids
+        )

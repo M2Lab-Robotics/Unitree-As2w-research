@@ -53,7 +53,7 @@ AS2W_CFG = ArticulationCfg(
             damping=dict(zip(CONFIG["joint_names"][:12], CONFIG["rl_kd"][:12])),
             friction=0.0,
             min_delay=0,
-            max_delay=0,
+            max_delay=3,
         ),
         "wheels": DelayedPDActuatorCfg(
             joint_names_expr=[".*_foot"],
@@ -63,7 +63,7 @@ AS2W_CFG = ArticulationCfg(
             damping=dict(zip(CONFIG["joint_names"][12:], CONFIG["rl_kd"][12:])),
             friction=0.0,
             min_delay=0,
-            max_delay=0,
+            max_delay=3,
         ),
     },
 )

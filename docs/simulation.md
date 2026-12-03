@@ -11,6 +11,8 @@
 ```bash
 uv run --locked python deploy/sim_to_sim.py --passive --headless --seconds 5
 uv run --locked python deploy/sim_to_sim.py --passive --scene as2w_model/scene_terrain.xml --seconds 5
+# 交互式键盘遥控（方向键前后/转向、Z/X 横移、Enter 急停、9 施加随机推搡、Delete 复位、Home 相机跟随）
+uv run --locked python deploy/sim_to_sim.py --policy exports/as2w/policy.onnx --keyboard
 ```
 
 `--passive` 不加载策略，也不施加控制力矩。无控制落地后塌下是预期现象。有策略时，`sim_to_sim.py` 才会计算观测、策略动作和反馈力矩。
@@ -34,4 +36,4 @@ uv run --locked python deploy/sim_to_sim.py --passive --scene as2w_model/scene_t
 
 ## 验收边界
 
-已通过 2000 轮平地调优训练（4096 并行环境，开启 `enabled_self_collisions=True`，`clip_actions = ±4.0`，含 `leg_fore_aft_l2` 轮轴前后偏置惩罚，`mean_episode_length = 1000`、`time_out = 0.9998`、`base_contact = 0.0002`、`hip_contact = 0.0000`、三轴速度课程全部达到 `1.0`）、ONNX 导出及 MuJoCo 平地全向 3D 实测（原地站立倾角 `1.1°`、前进 `1.0 m/s` 实测 `0.98 m/s`、后退 `-0.8 m/s` 实测 `-0.76 m/s`、横移 `±0.4 m/s` 实测 `±0.36~0.37 m/s` 且 FL 前轮前后摆幅由 `9.64 cm` 降至 `3.87 cm`、转向 `0.8 rad/s` 实测 `0.89 rad/s`，全工况最大倾角 `< 2°`）；复杂地形通过率、域随机化抗扰以及实机硬件动力学部署仍待后续专项分支推进。
+已通过 4000 轮带 6 维 Sim2Real 域随机化及“1/4 免推子集 + 瞬时狠踹 + `0.1~2.0 s` 持续外力推拽”的平地正式训练（4096 并行环境，`enabled_self_collisions=True`，`mean_episode_length = 990.8`、`time_out = 0.996`、`base_contact = 0.004`、`hip_contact = 0.000`、三轴速度课程全部达到 `1.0`）、ONNX 导出及 MuJoCo 全向与持续硬拽实测（原地站立倾角 `0.7°`、前进 `1.0 m/s` 倾角 `1.6°`、后退 `-0.8 m/s` 倾角 `0.6°`、横移 `±0.4 m/s` 倾角 `1.3°~1.6°` 且 FL 前轮摆幅 `2.96 cm`、转向 `0.8 rad/s` 倾角 `1.8°`；持续横拽 `80 N + 6 N·m (1.5 s)` 接突然松手从旧版 `176.2°` 翻车提升至 `2.6°` 稳过，暴力侧翻冲击 `vy±1.5 + roll±2.0` 最大倾角由 `12.6°` 降至 `3.7°`）；复杂地形通过率与实机硬件动力学部署仍待后续专项分支推进。

@@ -143,3 +143,21 @@ def test_sim_to_sim_base_angular_velocity_uses_body_frame():
     data.qvel[5]=1.0  # pure yaw rate around base_link +Z
     mujoco.mj_forward(model,data)
     np.testing.assert_allclose(base_angular_velocity(model,data,base),[0.0,0.0,1.0],atol=1e-6)
+
+
+def test_keyboard_teleop_updates_clamps_and_resets():
+    from deploy.sim_to_sim import KeyboardTeleop
+    teleop=KeyboardTeleop()
+    for _ in range(10):
+        teleop.on_key(KeyboardTeleop.KEY_UP)
+    teleop.on_key(KeyboardTeleop.KEY_Z)
+    teleop.on_key(KeyboardTeleop.KEY_LEFT)
+    teleop.on_key(KeyboardTeleop.KEY_9)
+    cmd,reset,push,follow=teleop.snapshot()
+    np.testing.assert_allclose(cmd,[1.0,0.1,0.2])
+    assert not reset and push and follow
+    teleop.on_key(KeyboardTeleop.KEY_HOME)
+    teleop.on_key(KeyboardTeleop.KEY_DELETE)
+    cmd,reset,push,follow=teleop.snapshot()
+    np.testing.assert_allclose(cmd,[0.0,0.0,0.0])
+    assert reset and not push and not follow
