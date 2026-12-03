@@ -47,7 +47,7 @@ uv run --locked python training/scripts/preflight.py
 .venv-train/bin/python training/scripts/play.py --task AS2W-Flat-Play-v0 --num_envs 1 --load_run RUN_DIRECTORY --checkpoint CHECKPOINT.pt
 ```
 
-当前任务基于平地 `AS2W-Flat-v0` 并已采用简化几何碰撞体（见 [仿真记录](simulation.md)）；`deploy/configs/as2w.yaml` 中将 `clip_actions` 放宽至 `[-4.0, +4.0]`（解锁轮速上限至 `±20 rad/s`，理论车速 `1.72 m/s`，并消除旧版 `±1.0` 导致的动作饱和顶墙），奖励端收紧三轴速度跟踪 `std = 0.40`、强化 `y/yaw` 权重与 `joint_deviation_l2 = -0.6`，并新增腿部原始动作正则 `leg_action_l2`、轻度轮速正则 `wheel_joint_vel_l2` 及等长连杆轮轴前后偏置惩罚 `leg_fore_aft_l2`（只抑前后乱摆，不罚垂直抬腿）。奖励、执行器数值和初始姿态仍为平地仿真基线，域随机化与复杂地形将在后续分支逐步启用。
+当前任务基于平地 `AS2W-Flat-v0` 并已采用简化几何碰撞体（见 [仿真记录](simulation.md)）；`deploy/configs/as2w.yaml` 中将 `clip_actions` 放宽至 `[-4.0, +4.0]`（解锁轮速上限至 `±20 rad/s`，理论车速 `1.72 m/s`，保持 `5 Hz` 腿部低通滤波不变），奖励端收紧三轴速度跟踪 `std = 0.40`、强化 `y/yaw` 权重与 `joint_deviation_l2 = -0.45` / `hip_deviation_l2 = -0.2`，并新增腿部原始动作正则 `leg_action_l2`、轻度轮速正则 `wheel_joint_vel_l2` 及等长连杆轮轴前后偏置惩罚 `leg_fore_aft_l2 = -0.6`。现已开启完整 6 维平地 Sim2Real 域随机化（轮胎摩擦/低回弹、机身质量/质心/惯量、电机 `Kp/Kd` 增益、关节摩擦/转子惯量、`DelayedPDActuatorCfg` `0~15 ms` 执行延迟、全套观测噪声，以及“1/4 免推纯净子集 + 3/4 混合强扰动”：瞬时速度狠踹叠加 `0.1~2.0 s` 随机时长持续外力/力矩推拽 `Fx ±80 N / Fy ±70 N / Fz ±30 N / Tx,Ty ±6 N·m`）；复杂地形与实机标定将在后续分支逐步推进。
 
 ## 统一策略契约
 
@@ -72,7 +72,7 @@ uv run --locked python training/scripts/preflight.py
 
 产物：`policy.onnx`、`policy.yaml`、`policy.json`。JSON 包含模型、配置和源检查点校验值。两种部署都需要与模型配套的配置，配置不匹配时拒绝加载。
 
-已在 RTX 5000 Ada 服务器完成 4096 并行环境、2000 轮平地训练（`flat_tuned_v3_2000`，`time_out = 0.9998`、`base_contact = 0.0002`、三轴速度课程全部达到 `1.0`、`error_vel_xy = 0.154`、`mean_noise_std = 0.51`），并完成 `model_1999.pt` 至 ONNX 导出（PyTorch/ONNX 输出一致）与 MuJoCo 全向 Sim2Sim 验收。复杂地形、域随机化与实机部署仍待后续验收。
+已在 RTX 5000 Ada 服务器完成 4096 并行环境、4000 轮带 6 维域随机化与“1/4 免推子集 + 瞬时狠踹 + `0.1~2.0 s` 持续外力推拽”的平地正式训练（`flat_dr_sustained_4000`，`time_out = 0.996`、`base_contact = 0.004`、`hip_contact = 0.000`、三轴速度课程全部达到 `1.0`、`Train/mean_reward = 39.29`），并完成 `model_3999.pt` 至 ONNX 导出（PyTorch/ONNX 输出一致）与 MuJoCo 全向及持续硬拽 Sim2Sim 验收。复杂地形与实机硬件部署仍待后续验收。
 
 ## 训练与回放的一致性检查
 

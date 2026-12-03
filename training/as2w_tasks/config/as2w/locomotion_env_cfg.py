@@ -177,10 +177,12 @@ class ObservationsCfg:
                                         noise=Unoise(n_min=-0.05, n_max=0.05))
         commands = ObservationTermCfg(func=mdp.generated_commands,
                                       params={"command_name": "base_velocity"}, scale=tuple(DEPLOY_CFG["commands_scale"]))
-        dof_pos = ObservationTermCfg(func=mdp.joint_pos_rel_without_wheel, scale=DEPLOY_CFG["dof_pos_scale"], params={
+        dof_pos = ObservationTermCfg(func=mdp.joint_pos_rel_without_wheel, scale=DEPLOY_CFG["dof_pos_scale"],
+                                     noise=Unoise(n_min=-0.01, n_max=0.01), params={
             "asset_cfg": SceneEntityCfg("robot", joint_names=JOINT_NAMES, preserve_order=True),
             "wheel_asset_cfg": SceneEntityCfg("robot", joint_names=WHEEL_JOINT_NAMES)})
-        dof_vel = ObservationTermCfg(func=mdp.joint_vel_rel, scale=DEPLOY_CFG["dof_vel_scale"], params={
+        dof_vel = ObservationTermCfg(func=mdp.joint_vel_rel, scale=DEPLOY_CFG["dof_vel_scale"],
+                                     noise=Unoise(n_min=-0.5, n_max=0.5), params={
             "asset_cfg": SceneEntityCfg("robot", joint_names=JOINT_NAMES, preserve_order=True)})
         actions = ObservationTermCfg(func=mdp.last_action)
         def __post_init__(self):
@@ -315,12 +317,12 @@ class RewardsCfg:
     )
     hip_deviation_l2 = RewardTermCfg(
         func=custom_rewards.hip_deviation_l2,
-        weight=-0.5,
+        weight=-0.2,
         params={"asset_cfg": SceneEntityCfg("robot", joint_names=HIP_JOINT_NAMES)},
     )
     joint_deviation_l2 = RewardTermCfg(
         func=custom_rewards.joint_deviation_l2,
-        weight=-0.6,
+        weight=-0.45,
         params={"asset_cfg": SceneEntityCfg("robot", joint_names=LEG_JOINT_NAMES)},
     )
     leg_action_l2 = RewardTermCfg(
@@ -330,7 +332,7 @@ class RewardsCfg:
     )
     leg_fore_aft_l2 = RewardTermCfg(
         func=custom_rewards.leg_fore_aft_l2,
-        weight=-2.0,
+        weight=-0.6,
         params={
             "thigh_asset_cfg": SceneEntityCfg("robot", joint_names=THIGH_JOINT_NAMES, preserve_order=True),
             "calf_asset_cfg": SceneEntityCfg("robot", joint_names=CALF_JOINT_NAMES, preserve_order=True),
@@ -349,7 +351,7 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=[BASE_LINK_NAME]),
-            "mass_distribution_params": (-1, 2),
+            "mass_distribution_params": (-1.5, 2.5),
             "operation": "add",
         },
     )
@@ -358,9 +360,9 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=".*foot"),
-            "static_friction_range": (0.5, 1.0),
-            "dynamic_friction_range": (0.5, 0.8),
-            "restitution_range": (0.0, 0.5),
+            "static_friction_range": (0.4, 1.2),
+            "dynamic_friction_range": (0.35, 1.1),
+            "restitution_range": (0.0, 0.1),
             "make_consistent": True,
             "num_buckets": 4000,
         },
@@ -370,7 +372,7 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
-            "inertia_distribution_params": (0.5, 1.5),
+            "inertia_distribution_params": (0.8, 1.2),
             "operation": "scale",
         },
     )
@@ -380,10 +382,20 @@ class EventCfg:
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=[BASE_LINK_NAME]),
             "com_range": {
-                "x": (-0.05, 0.05),
-                "y": (-0.05, 0.05),
-                "z": (-0.05, 0.05)
+                "x": (-0.03, 0.03),
+                "y": (-0.03, 0.03),
+                "z": (-0.03, 0.03),
             },
+        },
+    )
+    randomize_joint_parameters = EventTermCfg(
+        func=mdp.randomize_joint_parameters,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", joint_names=".*"),
+            "friction_distribution_params": (0.0, 0.08),
+            "armature_distribution_params": (0.002, 0.015),
+            "operation": "abs",
         },
     )
     reset_base = EventTermCfg(
@@ -393,9 +405,9 @@ class EventCfg:
             "pose_range": {
                 "x": (-0.0, 0.0),
                 "y": (-0.0, 0.0),
-                "z": (0.0, 0.2),
-                "roll": (-0.0, 0.0),
-                "pitch": (-0.0, 0.0),
+                "z": (0.0, 0.15),
+                "roll": (-0.1, 0.1),
+                "pitch": (-0.1, 0.1),
                 "yaw": (-math.pi, math.pi),
             },
             "velocity_range": {
@@ -412,8 +424,8 @@ class EventCfg:
         func=mdp.reset_joints_by_scale,
         mode="reset",
         params={
-            "position_range": (1.0, 1.0),
-            "velocity_range": (0.0, 0.0)
+            "position_range": (0.85, 1.15),
+            "velocity_range": (0.0, 0.0),
         },
     )
     randomize_apply_external_force_torque = EventTermCfg(
@@ -437,18 +449,33 @@ class EventCfg:
         },
     )
     push_robot = EventTermCfg(
-        func=mdp.push_by_setting_velocity,
+        func=mdp.push_by_setting_velocity_subset,
         mode="interval",
-        interval_range_s=(6.0, 10.0),
+        interval_range_s=(5.0, 9.0),
         params={
+            "no_push_ratio": 0.25,
             "velocity_range": {
-                "x": (-0.5, 0.5),
-                "y": (-0.3, 0.3),
-                "z": (-0.0, 0.0),
-                "roll": (0.0, 0.0),
-                "pitch": (0.0, 0.0),
+                "x": (-0.9, 0.9),
+                "y": (-0.7, 0.7),
+                "z": (0.0, 0.0),
+                "roll": (-0.7, 0.7),
+                "pitch": (-0.7, 0.7),
                 "yaw": (0.0, 0.0),
             },
+        },
+    )
+    sustained_push_robot = EventTermCfg(
+        func=mdp.apply_sustained_external_force_torque,
+        mode="interval",
+        is_global_time=True,
+        interval_range_s=(0.02, 0.02),
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names=[BASE_LINK_NAME]),
+            "no_push_ratio": 0.25,
+            "duration_range": (0.1, 2.0),
+            "cooldown_range": (2.5, 5.5),
+            "force_range": ((-80.0, 80.0), (-70.0, 70.0), (-30.0, 30.0)),
+            "torque_range": ((-6.0, 6.0), (-6.0, 6.0), (0.0, 0.0)),
         },
     )
 
@@ -541,12 +568,7 @@ class LocomotionEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.dt = 0.005
         self.sim.render_interval = self.decimation
         self.sim.disable_contact_processing = False
-        self.events.randomize_base_mass = None
-        self.events.randomize_rigid_body_inertia = None
-        self.events.randomize_foot_physics_material = None
-        self.events.randomize_com_positions = None
-        self.events.push_robot = None
-        self.events.randomize_actuator_gains = None
+        # Keep constant wrench disabled (unobservable for stateless 57-dim MLP); use mass/COM + push_robot instead.
         self.events.randomize_apply_external_force_torque = None
         if self.joint_names != DEPLOY_CFG["joint_names"]:
             raise ValueError("Training and deployment joint order disagree")
