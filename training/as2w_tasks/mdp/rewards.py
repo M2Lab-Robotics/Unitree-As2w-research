@@ -67,6 +67,37 @@ def hip_action_l2(
     return reward
 
 
+def leg_action_l2(
+    env: ManagerBasedRLEnv,
+    action_term_name: str = "leg_joint_pos",
+) -> torch.Tensor:
+    """Penalize raw policy actions for the named leg action term (L2 squared), leaving wheel actions unpenalized."""
+    offset = 0
+    for name, dim in zip(env.action_manager.active_terms, env.action_manager.action_term_dim):
+        if name == action_term_name:
+            raw = env.action_manager.action[:, offset : offset + dim]
+            return torch.sum(torch.square(raw), dim=1)
+        offset += dim
+    raise ValueError(f"Unknown action term: {action_term_name}")
+
+
+def leg_fore_aft_l2(
+    env: ManagerBasedRLEnv,
+    thigh_asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    calf_asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Penalize normalized horizontal fore-aft wheel axle offset in each leg's sagittal plane.
+
+    For AS2W's equal-length thigh/calf links (0.212 m), sin(thigh) + sin(thigh + calf) == 0 whenever the
+    leg folds symmetrically for vertical wheel lifting, while fore-aft wheel swinging is penalized.
+    """
+    asset: Articulation = env.scene[thigh_asset_cfg.name]
+    q_thigh = asset.data.joint_pos[:, thigh_asset_cfg.joint_ids]
+    q_calf = asset.data.joint_pos[:, calf_asset_cfg.joint_ids]
+    fore_aft = torch.sin(q_thigh) + torch.sin(q_thigh + q_calf)
+    return torch.sum(torch.square(fore_aft), dim=1)
+
+
 def custom_track_lin_vel_x_exp(
     env: ManagerBasedRLEnv,
     std: float,

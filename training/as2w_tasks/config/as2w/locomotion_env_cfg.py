@@ -43,6 +43,8 @@ WHEEL_JOINT_NAMES = [
 ]
 JOINT_NAMES = LEG_JOINT_NAMES + WHEEL_JOINT_NAMES
 HIP_JOINT_NAMES = ["FR_hip", "FL_hip", "RR_hip", "RL_hip"]
+THIGH_JOINT_NAMES = ["FR_thigh", "FL_thigh", "RR_thigh", "RL_thigh"]
+CALF_JOINT_NAMES = ["FR_calf", "FL_calf", "RR_calf", "RL_calf"]
 
 
 # =============================================================================
@@ -234,21 +236,21 @@ class ActionsCfg:
 
 @configclass
 class RewardsCfg:
-    # 速度追踪（isaaclab 自带）
+    # 速度追踪（收紧 std=0.40 提升对微偏航与前后漂移的敏感度，适度提高 y/yaw 权重）
     track_lin_vel_x_exp = RewardTermCfg(
         func=custom_rewards.custom_track_lin_vel_x_exp,
-        weight=0.75,
-        params={"command_name": "base_velocity", "std": math.sqrt(0.25)},
+        weight=0.85,
+        params={"command_name": "base_velocity", "std": math.sqrt(0.16)},
     )
     track_lin_vel_y_exp = RewardTermCfg(
         func=custom_rewards.custom_track_lin_vel_y_exp,
-        weight=0.75,
-        params={"command_name": "base_velocity", "std": math.sqrt(0.25)},
+        weight=1.10,
+        params={"command_name": "base_velocity", "std": math.sqrt(0.16)},
     )
     track_ang_vel_z_exp = RewardTermCfg(
         func=custom_rewards.custom_track_ang_vel_z_exp,
-        weight=0.75,
-        params={"command_name": "base_velocity", "std": math.sqrt(0.25)},
+        weight=0.95,
+        params={"command_name": "base_velocity", "std": math.sqrt(0.16)},
     )
     # 姿态与角速度（isaaclab 自带）
     lin_vel_z_l2 = RewardTermCfg(func=isaaclab_rewards.lin_vel_z_l2, weight=-2.0)
@@ -268,6 +270,11 @@ class RewardsCfg:
     wheel_joint_acc_l2 = RewardTermCfg(
         func=isaaclab_rewards.joint_acc_l2,
         weight=-2.5e-9,
+        params={"asset_cfg": SceneEntityCfg("robot", joint_names=WHEEL_JOINT_NAMES)},
+    )
+    wheel_joint_vel_l2 = RewardTermCfg(
+        func=isaaclab_rewards.joint_vel_l2,
+        weight=-2.5e-4,
         params={"asset_cfg": SceneEntityCfg("robot", joint_names=WHEEL_JOINT_NAMES)},
     )
     # 高度与接触（isaaclab 自带 base_height_l2, undesired_contacts）
@@ -308,13 +315,26 @@ class RewardsCfg:
     )
     hip_deviation_l2 = RewardTermCfg(
         func=custom_rewards.hip_deviation_l2,
-        weight=-0.3,
+        weight=-0.5,
         params={"asset_cfg": SceneEntityCfg("robot", joint_names=HIP_JOINT_NAMES)},
     )
     joint_deviation_l2 = RewardTermCfg(
         func=custom_rewards.joint_deviation_l2,
-        weight=-0.1,
+        weight=-0.6,
         params={"asset_cfg": SceneEntityCfg("robot", joint_names=LEG_JOINT_NAMES)},
+    )
+    leg_action_l2 = RewardTermCfg(
+        func=custom_rewards.leg_action_l2,
+        weight=-0.01,
+        params={"action_term_name": "leg_joint_pos"},
+    )
+    leg_fore_aft_l2 = RewardTermCfg(
+        func=custom_rewards.leg_fore_aft_l2,
+        weight=-2.0,
+        params={
+            "thigh_asset_cfg": SceneEntityCfg("robot", joint_names=THIGH_JOINT_NAMES, preserve_order=True),
+            "calf_asset_cfg": SceneEntityCfg("robot", joint_names=CALF_JOINT_NAMES, preserve_order=True),
+        },
     )
 
 
