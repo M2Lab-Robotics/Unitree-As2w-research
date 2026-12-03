@@ -107,3 +107,15 @@ def test_front_shoulders_clear_head_across_full_hip_limits():
             if data.contact[i].dist < -1e-4 and (data.contact[i].geom1 in head_geoms or data.contact[i].geom2 in head_geoms)
         ]
         assert not head_hits, f"False shoulder-to-head collision at hip={h:+.3f} rad: {head_hits}"
+
+
+def test_action_clip_supports_full_wheel_speed_without_saturation():
+    cfg = load_config()
+    wheel_radius = 0.086
+    for idx in cfg["wheel_indices"]:
+        max_wheel_vel = cfg["action_scale"][idx] * cfg["clip_actions_upper"][idx]
+        min_wheel_vel = cfg["action_scale"][idx] * cfg["clip_actions_lower"][idx]
+        assert max_wheel_vel * wheel_radius >= 1.2, f"Wheel {idx} max speed too low: {max_wheel_vel * wheel_radius}"
+        assert min_wheel_vel * wheel_radius <= -1.2, f"Wheel {idx} min speed too high: {min_wheel_vel * wheel_radius}"
+    for idx in range(12):
+        assert cfg["clip_actions_upper"][idx] >= 3.0 and cfg["clip_actions_lower"][idx] <= -3.0

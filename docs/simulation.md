@@ -34,4 +34,4 @@ uv run --locked python deploy/sim_to_sim.py --passive --scene as2w_model/scene_t
 
 ## 验收边界
 
-已通过 1500 轮平地训练（4096 并行环境，开启 `enabled_self_collisions=True`，`mean_episode_length = 1000`、`time_out = 0.993`、`base_contact = 0.007`、`hip_contact = 0.000`、三轴速度课程全部达到 `1.0`）、ONNX 导出及 MuJoCo 平地真实策略前进/后退/转向验证；复杂地形通过率、横移/全速调优（放宽 `clip_actions` 与轮速 `action_scale`、补充对称性奖励）及实机动力学部署仍待后续专项分支推进。
+已通过 2000 轮平地调优训练（4096 并行环境，开启 `enabled_self_collisions=True`，`clip_actions = ±4.0`，含 `leg_fore_aft_l2` 轮轴前后偏置惩罚，`mean_episode_length = 1000`、`time_out = 0.9998`、`base_contact = 0.0002`、`hip_contact = 0.0000`、三轴速度课程全部达到 `1.0`）、ONNX 导出及 MuJoCo 平地全向 3D 实测（原地站立倾角 `1.1°`、前进 `1.0 m/s` 实测 `0.98 m/s`、后退 `-0.8 m/s` 实测 `-0.76 m/s`、横移 `±0.4 m/s` 实测 `±0.36~0.37 m/s` 且 FL 前轮前后摆幅由 `9.64 cm` 降至 `3.87 cm`、转向 `0.8 rad/s` 实测 `0.89 rad/s`，全工况最大倾角 `< 2°`）；复杂地形通过率、域随机化抗扰以及实机硬件动力学部署仍待后续专项分支推进。
