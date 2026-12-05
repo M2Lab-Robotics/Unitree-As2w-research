@@ -2,8 +2,11 @@
 
 Default is shadow inference (no command publisher). --execute additionally needs
 verified AS2W hardware parameters and a released manufacturer controller.
+Use --sim-bridge (locked to loopback + non-zero DDS domain + sim_only hardware config)
+to test the exact same DDS communication and state machine against deploy/sdk_sim_bridge.py.
 """
 import argparse
+import json
 from pathlib import Path
 import sys
 import time
@@ -25,12 +28,33 @@ def main():
     parser.add_argument("--execute", action="store_true", help="Publish only after verified hardware setup")
     parser.add_argument("--command-source", choices=("zero", "remote"), default="zero",
                         help="Zero velocity or bounded robot remote-controller velocity")
+    parser.add_argument("--sim-bridge", action="store_true",
+                        help="Local MuJoCo DDS simulation bridge only (requires --interface lo, non-zero domain, sim_only config)")
+    parser.add_argument("--domain-id", type=int, default=None,
+                        help="DDS domain id (0 on physical robot; defaults to 1 and must be >0 with --sim-bridge)")
     args = parser.parse_args()
-    if args.interface == "lo" or not np.isfinite(args.seconds) or args.seconds <= 0:
+    if not np.isfinite(args.seconds) or args.seconds <= 0:
         parser.error("Select a physical robot interface and a finite positive duration")
+    if args.sim_bridge:
+        if args.interface != "lo":
+            parser.error("--sim-bridge requires --interface lo to stay isolated from physical robots")
+        domain_id = 1 if args.domain_id is None else args.domain_id
+        if domain_id <= 0:
+            parser.error("--sim-bridge requires a positive non-zero --domain-id")
+    else:
+        if args.interface == "lo":
+            parser.error("Select a physical robot interface and a finite positive duration")
+        if args.domain_id is not None and args.domain_id != 0:
+            parser.error("--domain-id is only configurable with --sim-bridge")
+        domain_id = 0
     cfg = load_config(args.config)
     hw = yaml.safe_load(args.hardware.read_text())
     validate_hardware(hw)  # Runs before importing SDK or opening any communication.
+    is_sim_hw = bool(hw.get("sim_only", False))
+    if args.sim_bridge and not is_sim_hw:
+        raise ValueError("--sim-bridge requires a hardware config explicitly marked sim_only: true")
+    if not args.sim_bridge and is_sim_hw:
+        raise ValueError("Refusing to use a sim_only hardware config without --sim-bridge")
     if hw.get("imu_frame") != "base_link":
         raise ValueError("IMU must be verified in the base_link frame with wxyz quaternion")
     torque_limits = np.asarray(hw.get("torque_limits", []), dtype=float)
@@ -48,13 +72,15 @@ def main():
     indices = hw["motor_indices"]
     signs = np.asarray(hw["motor_signs"])
     offsets = np.asarray(hw["position_offsets"])
-    ChannelFactoryInitialize(0, args.interface)
+    ChannelFactoryInitialize(domain_id, args.interface)
     publisher = None
     latest = None
+    rx_ticks = 0
     def receive(msg):
-        nonlocal latest
+        nonlocal latest, rx_ticks
         if latest is None or msg.tick != latest[0].tick:
             latest = (msg, time.monotonic())
+            rx_ticks += 1
     subscriber = ChannelSubscriber(hw["state_topic"], LowState_)
     subscriber.Init(receive, 10)
     command = unitree_hg_msg_dds__LowCmd_()
@@ -65,24 +91,42 @@ def main():
         motor.kp = motor.kd = motor.tau = motor.q = motor.dq = 0.0
     command.mode_pr = hw["mode_pr"]
     command.mode_machine = hw["mode_machine"]
+    published_cmds = 0
     def send():
+        nonlocal published_cmds
         command.crc = crc.Crc(command)
         publisher.Write(command)
+        published_cmds += 1
+    inferred_steps = 0
+    max_inference_s = 0.0
+    settled_announced = False
+    stopped_by_select = False
+    started_settle = False
+    policy_enabled = False
     try:
         started = time.monotonic()
         while latest is None:
             if time.monotonic() - started > 5:
+                if args.sim_bridge:
+                    raise TimeoutError(
+                        f"No AS2W state received on domain {domain_id} ({args.interface}); "
+                        "start deploy/sdk_sim_bridge.py in another terminal first"
+                    )
                 raise TimeoutError("No AS2W state received")
             time.sleep(0.01)
         if args.execute:
-            from unitree_sdk2py.comm.motion_switcher.motion_switcher_client import MotionSwitcherClient
-            switcher = MotionSwitcherClient()
-            switcher.SetTimeout(5)
-            switcher.Init()
-            status, mode = switcher.CheckMode()
-            if status != 0 or mode.get("name"):
-                raise RuntimeError("Manufacturer controller must be released using the verified AS2W procedure")
-            # Never call ReleaseMode automatically. No command publisher exists until this check passes.
+            if not args.sim_bridge:
+                from unitree_sdk2py.comm.motion_switcher.motion_switcher_client import MotionSwitcherClient
+                switcher = MotionSwitcherClient()
+                switcher.SetTimeout(5)
+                switcher.Init()
+                status, mode = switcher.CheckMode()
+                if status != 0 or mode.get("name"):
+                    raise RuntimeError("Manufacturer controller must be released using the verified AS2W procedure")
+                # Never call ReleaseMode automatically. No command publisher exists until this check passes.
+            else:
+                print(f"[SIM-BRIDGE] Loopback domain={domain_id} iface={args.interface}; "
+                      "skipping MotionSwitcherClient for local MuJoCo bridge.", flush=True)
             publisher = ChannelPublisher(hw["command_topic"], LowCmd_)
             publisher.Init()
         print("EXECUTE: press Start to interpolate posture, A to enable policy, Select to stop."
@@ -90,7 +134,6 @@ def main():
         started = deadline = time.monotonic()
         enabled_time = None
         initial_q = None
-        policy_enabled = False
         q_des = np.asarray(cfg["default_dof_pos"])
         dq_des = np.zeros(16)
         next_policy = started
@@ -107,12 +150,21 @@ def main():
                 raise ValueError("Non-finite motor state")
             remote.set(msg.wireless_remote)
             if remote.button[KeyMap.select]:
+                stopped_by_select = True
+                print("[STATE] Select pressed -> exiting and sending damping stop.", flush=True)
                 break
             if enabled_time is None and remote.button[KeyMap.start]:
                 enabled_time, initial_q = now, q.copy()
+                started_settle = True
+                print(f"[STATE] Start pressed -> interpolating leg posture over {hw['settle_seconds']:.1f}s.",
+                      flush=True)
             ready = enabled_time is not None and now - enabled_time >= hw["settle_seconds"]
-            if ready and remote.button[KeyMap.A]:
+            if ready and not settled_announced and not policy_enabled:
+                settled_announced = True
+                print("[STATE] Posture settled -> press A to enable RL policy.", flush=True)
+            if ready and not policy_enabled and remote.button[KeyMap.A]:
                 policy_enabled = True
+                print("[STATE] A pressed -> RL policy ENABLED.", flush=True)
             if now >= next_policy:
                 before = time.monotonic()
                 if policy_enabled or not args.execute:
@@ -120,7 +172,10 @@ def main():
                                                 msg.imu_state.gyroscope,
                                                 remote_velocity_command(remote) if args.command_source == "remote"
                                                 else [0.0, 0.0, 0.0])
-                if time.monotonic() - before > hw["max_inference_seconds"]:
+                    inferred_steps += 1
+                elapsed = time.monotonic() - before
+                max_inference_s = max(max_inference_s, elapsed)
+                if elapsed > hw["max_inference_seconds"]:
                     raise TimeoutError("Inference exceeded verified time budget")
                 next_policy = now + cfg["control_dt"]
             if publisher is not None:
@@ -156,6 +211,19 @@ def main():
             finally:
                 publisher.Close()
         subscriber.Close()
+    print("[SUMMARY] " + json.dumps({
+        "execute": args.execute,
+        "sim_bridge": args.sim_bridge,
+        "domain_id": domain_id,
+        "interface": args.interface,
+        "rx_ticks": rx_ticks,
+        "inferred_steps": inferred_steps,
+        "published_cmds": published_cmds,
+        "max_inference_ms": round(max_inference_s * 1000.0, 3),
+        "started_settle": started_settle,
+        "policy_enabled": policy_enabled,
+        "stopped_by_select": stopped_by_select,
+    }), flush=True)
 
 
 if __name__ == "__main__":
