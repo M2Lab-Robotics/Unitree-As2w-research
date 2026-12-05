@@ -161,3 +161,138 @@ def test_keyboard_teleop_updates_clamps_and_resets():
     cmd,reset,push,follow=teleop.snapshot()
     np.testing.assert_allclose(cmd,[0.0,0.0,0.0])
     assert reset and not push and not follow
+
+
+def test_wireless_remote_pack_and_decode_roundtrip():
+    from deploy.common.remote_controller import KeyMap, RemoteController, pack_wireless_remote, velocity_to_sticks
+    from deploy.common.runtime import remote_velocity_command
+    lx, ly, rx, ry = velocity_to_sticks((0.8, -0.3, 0.5))
+    payload = pack_wireless_remote(buttons=(KeyMap.start, KeyMap.A), lx=lx, ly=ly, rx=rx, ry=ry)
+    assert len(payload) == 40
+    remote = RemoteController()
+    remote.set(payload)
+    assert remote.button[KeyMap.start] == 1 and remote.button[KeyMap.A] == 1 and remote.button[KeyMap.select] == 0
+    np.testing.assert_allclose(remote_velocity_command(remote), [0.8, -0.3, 0.5], atol=1e-5)
+
+
+def test_sim_bridge_hardware_mapping_roundtrip_with_signs_and_offsets():
+    from types import SimpleNamespace
+    from deploy.sdk_sim_bridge import hardware_cmd_to_policy_torque, policy_to_hardware_state
+    hw = {
+        "motor_indices": [34, 2, 19, 0, 5, 6, 7, 8, 9, 10, 11, 12, 20, 21, 22, 23],
+        "motor_signs": [1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1],
+        "position_offsets": [0.1 * (i - 7) for i in range(16)],
+    }
+    q_policy = np.linspace(-0.8, 0.8, 16)
+    dq_policy = np.linspace(-3.0, 3.0, 16)
+    q_hw, dq_hw = policy_to_hardware_state(q_policy, dq_policy, hw)
+    signs = np.asarray(hw["motor_signs"])
+    offsets = np.asarray(hw["position_offsets"])
+    np.testing.assert_allclose(signs * (q_hw - offsets), q_policy, atol=1e-12)
+    np.testing.assert_allclose(signs * dq_hw, dq_policy, atol=1e-12)
+
+    limits = np.full(16, 100.0)
+    motor_cmds = [SimpleNamespace(mode=0, q=0.0, dq=0.0, tau=0.0, kp=0.0, kd=0.0) for _ in range(35)]
+    desired_tau = np.linspace(-12.0, 12.0, 16)
+    for j, idx in enumerate(hw["motor_indices"]):
+        motor_cmds[idx] = SimpleNamespace(mode=1, q=0.0, dq=0.0, tau=float(signs[j] * desired_tau[j]), kp=0.0, kd=0.0)
+    tau_out, is_damp = hardware_cmd_to_policy_torque(motor_cmds, q_policy, dq_policy, hw, limits)
+    np.testing.assert_allclose(tau_out, desired_tau, atol=1e-12)
+    assert not is_damp
+
+    damping_kd = np.full(16, 2.5)
+    for j, idx in enumerate(hw["motor_indices"]):
+        motor_cmds[idx] = SimpleNamespace(mode=1, q=0.0, dq=0.0, tau=0.0, kp=0.0, kd=float(damping_kd[j]))
+    tau_damp, is_damp = hardware_cmd_to_policy_torque(motor_cmds, q_policy, dq_policy, hw, limits)
+    np.testing.assert_allclose(tau_damp, -damping_kd * dq_policy, atol=1e-12)
+    assert is_damp
+
+
+def test_sim_bridge_safety_guards_remain_isolated_from_real_hardware(tmp_path):
+    import yaml
+    sim_hw_path = ROOT / "deploy/configs/hardware.sim.yaml"
+    # Real mode rejects loopback.
+    r1 = subprocess.run([sys.executable, "deploy/sim_to_real.py", "--policy", "missing.onnx",
+                         "--hardware", str(sim_hw_path), "--interface", "lo"],
+                        cwd=ROOT, capture_output=True, text=True)
+    assert r1.returncode != 0
+    # Real mode rejects sim_only hardware config on non-loopback interface.
+    r2 = subprocess.run([sys.executable, "deploy/sim_to_real.py", "--policy", "missing.onnx",
+                         "--hardware", str(sim_hw_path), "--interface", "eth0"],
+                        cwd=ROOT, capture_output=True, text=True)
+    assert r2.returncode != 0 and "sim_only" in r2.stderr and "unitree_sdk2py" not in r2.stderr
+    # --sim-bridge rejects physical interface and domain 0.
+    r3 = subprocess.run([sys.executable, "deploy/sim_to_real.py", "--policy", "missing.onnx",
+                         "--hardware", str(sim_hw_path), "--interface", "eth0", "--sim-bridge"],
+                        cwd=ROOT, capture_output=True, text=True)
+    assert r3.returncode != 0 and "--interface lo" in r3.stderr
+    r4 = subprocess.run([sys.executable, "deploy/sim_to_real.py", "--policy", "missing.onnx",
+                         "--hardware", str(sim_hw_path), "--interface", "lo", "--sim-bridge", "--domain-id", "0"],
+                        cwd=ROOT, capture_output=True, text=True)
+    assert r4.returncode != 0 and "non-zero" in r4.stderr
+    # --sim-bridge rejects a non-sim hardware config even if verified: true.
+    non_sim_hw = yaml.safe_load(sim_hw_path.read_text())
+    non_sim_hw["sim_only"] = False
+    non_sim_path = tmp_path / "real_verified.yaml"
+    non_sim_path.write_text(yaml.safe_dump(non_sim_hw))
+    r5 = subprocess.run([sys.executable, "deploy/sim_to_real.py", "--policy", "missing.onnx",
+                         "--hardware", str(non_sim_path), "--interface", "lo", "--sim-bridge"],
+                        cwd=ROOT, capture_output=True, text=True)
+    assert r5.returncode != 0 and "sim_only: true" in r5.stderr and "unitree_sdk2py" not in r5.stderr
+    # Bridge itself refuses physical interface or domain 0.
+    r6 = subprocess.run([sys.executable, "deploy/sdk_sim_bridge.py", "--interface", "eth0", "--headless"],
+                        cwd=ROOT, capture_output=True, text=True)
+    assert r6.returncode != 0
+    r7 = subprocess.run([sys.executable, "deploy/sdk_sim_bridge.py", "--domain-id", "0", "--headless"],
+                        cwd=ROOT, capture_output=True, text=True)
+    assert r7.returncode != 0
+
+
+def test_virtual_remote_teleop_buttons_sticks_and_gantry():
+    from deploy.common.remote_controller import KeyMap
+    from deploy.sdk_sim_bridge import VirtualRemoteTeleop
+    teleop = VirtualRemoteTeleop()
+    teleop.on_key(VirtualRemoteTeleop.KEY_COMMA)
+    teleop.on_key(VirtualRemoteTeleop.KEY_F9)
+    teleop.on_key(VirtualRemoteTeleop.KEY_UP)
+    cmd, buttons, reset, push, follow, gantry = teleop.snapshot()
+    np.testing.assert_allclose(cmd, [0.2, 0.0, 0.0])
+    assert KeyMap.start in buttons and gantry and follow and not reset and not push
+    teleop.on_key(VirtualRemoteTeleop.KEY_PERIOD)
+    _, buttons, *_ = teleop.snapshot()
+    assert KeyMap.A in buttons
+    teleop.on_key(VirtualRemoteTeleop.KEY_SLASH)
+    cmd, buttons, *_ = teleop.snapshot()
+    np.testing.assert_allclose(cmd, [0.0, 0.0, 0.0])
+    assert KeyMap.select in buttons
+
+
+@pytest.mark.skipif(importlib.util.find_spec("unitree_sdk2py") is None, reason="unitree_sdk2py not installed")
+def test_two_process_dds_bridge_roundtrip_with_synthetic_policy(policy, tmp_path):
+    import time
+    import yaml
+    hw = yaml.safe_load((ROOT / "deploy/configs/hardware.sim.yaml").read_text())
+    hw["settle_seconds"] = 0.5
+    hw_path = tmp_path / "hardware.fast.sim.yaml"
+    hw_path.write_text(yaml.safe_dump(hw))
+    bridge = subprocess.Popen(
+        [sys.executable, "deploy/sdk_sim_bridge.py", "--hardware", str(hw_path),
+         "--headless", "--auto-sequence", "--domain-id", "23", "--seconds", "3.0"],
+        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    time.sleep(0.35)
+    ctrl = subprocess.Popen(
+        [sys.executable, "deploy/sim_to_real.py", "--policy", str(policy),
+         "--hardware", str(hw_path), "--interface", "lo", "--sim-bridge",
+         "--domain-id", "23", "--execute", "--command-source", "remote", "--seconds", "3.0"],
+        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    c_out, c_err = ctrl.communicate(timeout=15)
+    b_out, b_err = bridge.communicate(timeout=15)
+    assert ctrl.returncode == 0, c_err
+    assert bridge.returncode == 0, b_err
+    ctrl_summary = json.loads([line for line in c_out.splitlines() if line.startswith("[SUMMARY] ")][-1][10:])
+    bridge_summary = json.loads([line for line in b_out.splitlines() if line.startswith("[BRIDGE_SUMMARY] ")][-1][17:])
+    assert ctrl_summary["started_settle"] and ctrl_summary["policy_enabled"] and ctrl_summary["stopped_by_select"]
+    assert ctrl_summary["inferred_steps"] > 10 and ctrl_summary["published_cmds"] > 100
+    assert bridge_summary["rx_cmds"] > 100 and bridge_summary["crc_errors"] == 0 and bridge_summary["finite_state"]
