@@ -341,7 +341,7 @@
       "source": "locowheeledlegged/scripts/train.py",
       "destination": "training/scripts/train.py",
       "source_sha256": "7fcbe74fd9608edd0c7d534f7c384e9725d2660fb74996c1b6ca839b4fb2a5d5",
-      "integrated_sha256": "700df50d0b6d0ac50645568fb4e1d4b9a1e2ec3e25e04a118104023d86e08fa0",
+      "integrated_sha256": "7a90bb8128d3620240ab75492ccfcb0267cf1608201dcc6cb2aafb8654ff4a48",
       "modified": true
     },
     {
@@ -439,6 +439,42 @@
       "source_sha256": "6c18491053290fe1bada9775674b2b14493c4f0fdeab41e013dd5d4c82461d57",
       "integrated_sha256": "6c902f2125ac13341ec3bd7a8e2a06550926b58a056a7a223172e6501370b70b",
       "modified": true
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/algorithms/ppo.py",
+      "destination": "training/loco_rl_distributed/algorithms/ppo.py",
+      "source_sha256": "0ff2c373c56d47431dfbc7562b929b216a2f151ae8919486a80ff8c003697f24",
+      "integrated_sha256": "bf2ff643aebf57d6c3ef62bdd7bc0922919608de10e3c84e0481df59a002ff2f",
+      "modified": true,
+      "derived_from": "training/loco_rl/algorithms/ppo.py"
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/algorithms/__init__.py",
+      "destination": "training/loco_rl_distributed/algorithms/__init__.py",
+      "source_sha256": "05047e8c1e7679d208a8a8b6d3b0a13ed55d557e13cee10b96c2a8f48fef2992",
+      "integrated_sha256": "05047e8c1e7679d208a8a8b6d3b0a13ed55d557e13cee10b96c2a8f48fef2992",
+      "modified": false,
+      "derived_from": "training/loco_rl/algorithms/__init__.py"
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/runners/on_policy_runner.py",
+      "destination": "training/loco_rl_distributed/runners/on_policy_runner.py",
+      "source_sha256": "6889326001a4fb6259fff8b191958b7842638edc952522474562922339a58022",
+      "integrated_sha256": "4751b889508557216756be71846589a8de4038000fd9348a10e1899d7a35008c",
+      "modified": true,
+      "derived_from": "training/loco_rl/runners/on_policy_runner.py"
+    },
+    {
+      "upstream": "LocoWheeledLegged",
+      "source": "loco_rl/runners/__init__.py",
+      "destination": "training/loco_rl_distributed/runners/__init__.py",
+      "source_sha256": "661b14b7160ee0d7f30c234e9885875ac5d5686897c5bc22bdec875189d27075",
+      "integrated_sha256": "661b14b7160ee0d7f30c234e9885875ac5d5686897c5bc22bdec875189d27075",
+      "modified": false,
+      "derived_from": "training/loco_rl/runners/__init__.py"
     }
   ],
   "adapted_glue": [
@@ -451,7 +487,11 @@
     "training/run.sh",
     "training/constraints.txt",
     "training/scripts/preflight.py",
-    "training/scripts/check_ppo.py"
+    "training/scripts/check_ppo.py",
+    "training/loco_rl_distributed/__init__.py",
+    "training/loco_rl_distributed/distributed.py",
+    "training/run_distributed.sh",
+    "training/scripts/check_distributed.py"
   ],
   "note": "Original file notices are preserved. source_sha256 refers to the recorded upstream version; integrated_sha256 records this integration."
 }
