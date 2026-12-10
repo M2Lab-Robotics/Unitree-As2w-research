@@ -1,153 +1,86 @@
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-"""Script to play a checkpoint if an RL agent from RSL-RL."""
+# Copyright (c) 2022-2024, The Isaac Lab Project Developers.
+# All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause
 
-"""Launch Isaac Sim Simulator first."""
-
+"""Replay an AS2W checkpoint in Isaac Lab."""
 import argparse
+from pathlib import Path
+import sys
 
-from isaaclab.app import AppLauncher
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "training"), str(ROOT)]
 import cli_args
-
-# add argparse arguments
-parser = argparse.ArgumentParser(description="Train an RL agent with RSL-RL.")
-parser.add_argument("--video", action="store_true", default=False, help="Record videos during training.")
-parser.add_argument("--video_length", type=int, default=200, help="Length of the recorded video (in steps).")
-parser.add_argument(
-    "--disable_fabric", action="store_true", default=False, help="Disable fabric and use USD I/O operations."
-)
-parser.add_argument("--num_envs", type=int, default=None, help="Number of environments to simulate.")
-parser.add_argument("--task", type=str, default=None, help="Name of the task.")
-# append RSL-RL cli arguments
-cli_args.add_rsl_rl_args(parser)
-# append AppLauncher cli args
-AppLauncher.add_app_launcher_args(parser)
-args_cli = parser.parse_args()
-# always enable cameras to record video
-if args_cli.video:
-    args_cli.enable_cameras = True
-
-# launch omniverse app
-app_launcher = AppLauncher(args_cli)
-simulation_app = app_launcher.app
-
-"""Rest everything follows."""
-
-import gymnasium as gym
-import os
-import torch
-torch.set_printoptions(sci_mode=False, precision=5)
-
-from isaaclab.envs import DirectMARLEnv, multi_agent_to_single_agent
-from isaaclab.utils.dict import print_dict
-from isaaclab_tasks.utils import get_checkpoint_path, parse_env_cfg
-from isaaclab_rl.rsl_rl import (
-    RslRlOnPolicyRunnerCfg,
-    RslRlVecEnvWrapper,
-    export_policy_as_jit,
-    export_policy_as_onnx,
-)
-
-# Import extensions to set up environment tasks
-from as2w_tasks import *  # noqa: F401
 
 
 def main():
-    """Play with RSL-RL agent."""
-    # parse configuration
-    env_cfg = parse_env_cfg(
-        args_cli.task, device=args_cli.device, num_envs=args_cli.num_envs, use_fabric=not args_cli.disable_fabric
-    )
-    agent_cfg: RslRlOnPolicyRunnerCfg = cli_args.parse_rsl_rl_cfg(args_cli.task, args_cli)
+    from isaaclab.app import AppLauncher
 
-    # specify directory for logging experiments
-    log_root_path = os.path.join("logs", "rsl_rl", agent_cfg.experiment_name)
-    log_root_path = os.path.abspath(log_root_path)
-    print(f"[INFO] Loading experiment from directory: {log_root_path}")
-    resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
-    log_dir = os.path.dirname(resume_path)
-    from deploy.common.runtime import load_config, config_digest
-    saved_config = load_config(Path(log_dir) / "params/deploy.yaml")
-    if config_digest(saved_config) != config_digest(load_config()):
-        raise ValueError("Checkpoint deployment snapshot differs from the current task configuration")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--task", default="AS2W-Flat-Play-v0")
+    parser.add_argument("--num_envs", type=int, default=1)
+    parser.add_argument("--video", action="store_true")
+    parser.add_argument("--video_length", type=int, default=200)
+    parser.add_argument("--steps", type=int, help="Stop after this many policy steps; default: until window closes")
+    parser.add_argument("--disable_fabric", action="store_true")
+    cli_args.add_rsl_rl_args(parser)
+    AppLauncher.add_app_launcher_args(parser)
+    args = parser.parse_args()
+    if args.num_envs < 1 or args.video_length < 1 or (args.steps is not None and args.steps < 1):
+        parser.error("num_envs, video_length and steps must be positive")
+    if args.video:
+        args.enable_cameras = True
+    app = AppLauncher(args).app
+    env = None
+    try:
+        import gymnasium as gym
+        import torch
+        from isaaclab_tasks.utils import get_checkpoint_path, parse_env_cfg
+        from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
+        import as2w_tasks  # noqa: F401; register AS2W tasks after launching Kit
+        from as2w_tasks.validation import validate_environment
+        from deploy.common.runtime import load_config, config_digest
+        from loco_rl.runners import OnPolicyRunner
 
-    # create isaac environment
-    env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
-    # wrap for video recording
-    if args_cli.video:
-        video_kwargs = {
-            "video_folder": os.path.join(log_dir, "videos", "play"),
-            "step_trigger": lambda step: step == 0,
-            "video_length": args_cli.video_length,
-            "disable_logger": True,
-        }
-        print("[INFO] Recording videos during training.")
-        print_dict(video_kwargs, nesting=4)
-        env = gym.wrappers.RecordVideo(env, **video_kwargs)
+        env_cfg = parse_env_cfg(args.task, device=args.device, num_envs=args.num_envs,
+                                use_fabric=not args.disable_fabric)
+        agent_cfg = cli_args.parse_rsl_rl_cfg(args.task, args)
+        log_root = ROOT / "logs/rsl_rl" / agent_cfg.experiment_name
+        checkpoint = get_checkpoint_path(str(log_root), agent_cfg.load_run, agent_cfg.load_checkpoint)
+        log_dir = Path(checkpoint).parent
+        saved_config = load_config(log_dir / "params/deploy.yaml")
+        if config_digest(saved_config) != config_digest(load_config()):
+            raise ValueError("Checkpoint deployment snapshot differs from the current task configuration")
 
-    # convert to single-agent instance if required by the RL algorithm
-    if isinstance(env.unwrapped, DirectMARLEnv):
-        env = multi_agent_to_single_agent(env)
-
-    # wrap around environment for rsl-rl
-    env = RslRlVecEnvWrapper(env)
-    from as2w_tasks.validation import validate_environment
-    validate_environment(env, saved_config)
-
-
-    print(f"[INFO]: Loading model checkpoint from: {resume_path}")
-
-    actor_critic_class = agent_cfg.policy.class_name
-
-    from loco_rl.runners import OnPolicyRunner
-    ppo_runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
-
-
-    # load previously trained model
-    ppo_runner.load(resume_path)
-
-    # obtain the trained policy for inference
-    policy = ppo_runner.get_inference_policy(device=env.unwrapped.device)
-
-    # export policy to onnx/jit
-    # export_model_dir = os.path.join(os.path.dirname(resume_path), "exported")
-    # export_policy_as_jit(
-    #     ppo_runner.alg.actor_critic, ppo_runner.obs_normalizer, path=export_model_dir, filename="policy.pt"
-    # )
-    # export_policy_as_onnx(
-    #     ppo_runner.alg.actor_critic, normalizer=ppo_runner.obs_normalizer, path=export_model_dir, filename="policy.onnx"
-    # )
-
-    # reset environment
-    obs, extras = env.get_observations()
-    timestep = 0
-    # simulate environment
-    torch.set_printoptions(linewidth=10000, sci_mode=False, precision=5)
-
-    dones = None
-    while simulation_app.is_running():
-        # run everything in inference mode
+        env = gym.make(args.task, cfg=env_cfg, render_mode="rgb_array" if args.video else None)
+        if args.video:
+            env = gym.wrappers.RecordVideo(
+                env, video_folder=str(log_dir / "videos/play"),
+                step_trigger=lambda step: step == 0, video_length=args.video_length,
+                disable_logger=True,
+            )
+        env = RslRlVecEnvWrapper(env)
+        validate_environment(env, saved_config)
+        device = env.unwrapped.device
+        runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=device)
+        runner.load(checkpoint, load_optimizer=False)
+        policy = runner.get_inference_policy(device=device)
+        print(f"[AS2W] Replaying {checkpoint} on {device}")
+        obs, _ = env.get_observations()
+        limit = args.steps
+        if args.video:
+            limit = min(limit, args.video_length) if limit is not None else args.video_length
+        step = 0
         with torch.inference_mode():
-           # agent stepping
-            actions = policy(obs)
-            print(timestep, "Actions: ", actions[0])
-            # env stepping
-            obs, _, dones, extras = env.step(actions)
-            timestep += 1
-        if args_cli.video:
-            timestep += 1
-            # Exit the play loop after recording one video
-            if timestep == args_cli.video_length:
-                break
-
-    # close the simulator
-    env.close()
+            while app.is_running() and (limit is None or step < limit):
+                obs, _, _, _ = env.step(policy(obs))
+                step += 1
+    finally:
+        try:
+            if env is not None:
+                env.close()
+        finally:
+            app.close()
 
 
 if __name__ == "__main__":
-    # run the main function
     main()
-    # close sim app
-    simulation_app.close()

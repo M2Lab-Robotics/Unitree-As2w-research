@@ -23,3 +23,6 @@ dev = [
     "onnx==1.19.1",
     "pytest==8.4.2",
 ]
+
+[tool.pytest.ini_options]
+markers = ["sdk: SDK/DDS integration requiring native CycloneDDS (loopback only)"]

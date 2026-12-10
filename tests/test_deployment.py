@@ -267,6 +267,7 @@ def test_virtual_remote_teleop_buttons_sticks_and_gantry():
     assert KeyMap.select in buttons
 
 
+@pytest.mark.sdk
 @pytest.mark.skipif(importlib.util.find_spec("unitree_sdk2py") is None, reason="unitree_sdk2py not installed")
 def test_two_process_dds_bridge_roundtrip_with_synthetic_policy(policy, tmp_path):
     import time

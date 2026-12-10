@@ -9,17 +9,21 @@
 场景通过 include 复用机器人。运行时根据共享配置按关节名称设置初始姿态，机身默认高度为 0.6m；不依赖 keyframe 或 URDF 文件排列顺序。
 
 ```bash
-uv run --locked python deploy/sim_to_sim.py --passive --headless --seconds 5
-uv run --locked python deploy/sim_to_sim.py --passive --scene as2w_model/scene_terrain.xml --seconds 5
+.venv/bin/python deploy/sim_to_sim.py --passive --headless --seconds 5
+.venv/bin/python deploy/sim_to_sim.py --passive --scene as2w_model/scene_terrain.xml --seconds 5
 # 交互式键盘遥控（方向键前后/转向、Z/X 横移、Enter 急停、9 施加随机推搡、Delete 复位、Home 相机跟随）
-uv run --locked python deploy/sim_to_sim.py --policy exports/as2w/policy.onnx --keyboard
+.venv/bin/python deploy/sim_to_sim.py --policy exports/as2w/policy.onnx --config exports/as2w/policy.yaml --keyboard
 ```
 
 `--passive` 不加载策略，也不施加控制力矩。无控制落地后塌下是预期现象。有策略时，`sim_to_sim.py` 才会计算观测、策略动作和反馈力矩。
 
+键盘：方向键控制前后/转向，`Z`/`X` 横移，`Enter` 将速度指令归零，`9` 推搡，`Delete` 复位，`Home` 切换跟随。`--keyboard` 需要窗口，不能与 `--headless` 同用。无头策略运行可使用 `--headless --seconds 10 --command 0.5 0 0`。
+
+窗口中左键旋转、右键平移、滚轮缩放，关闭窗口退出；Rendering 的 geom group 0 显示碰撞体。地形切换仅替换 `--scene`，保持策略与配套配置不变。
+
 ## 简化几何碰撞体与自碰撞修复
 
-原厂 `as2w_model/as2w.urdf`（保留原始文件不动）直接使用高面数外观 STL 作为碰撞网格；物理引擎生成的单凸包会封闭 `base_link` 前侧避让槽，导致 `base_link` 与 `FL_thigh`/`FR_thigh` 在全范围大腿转角（`-0.5 ~ +1.8 rad`）下恒定出现约 `1.04 cm` 虚假穿透，在开启 `enabled_self_collisions=True` 且存在 `base_contact` 终止条件时会使训练回合在第 1 步即被误杀（`mean_episode_length = 1.0`）。
+原厂 `as2w_model/as2w_real.urdf`（保留原始文件不动）直接使用高面数外观 STL 作为碰撞网格；物理引擎生成的单凸包会封闭 `base_link` 前侧避让槽，导致 `base_link` 与 `FL_thigh`/`FR_thigh` 在全范围大腿转角（`-0.5 ~ +1.8 rad`）下恒定出现约 `1.04 cm` 虚假穿透，在开启 `enabled_self_collisions=True` 且存在 `base_contact` 终止条件时会使训练回合在第 1 步即被误杀（`mean_episode_length = 1.0`）。
 
 为保留 `enabled_self_collisions=True` 并降低碰撞计算开销、提升轮子滚动接触精度，现新增派生仿真模型 `as2w_model/as2w_sim.urdf` 并同步更新 `as2w_model/as2w.xml` 的碰撞几何（外观仍保留原厂 STL）：
 
@@ -36,4 +40,4 @@ uv run --locked python deploy/sim_to_sim.py --policy exports/as2w/policy.onnx --
 
 ## 验收边界
 
-已通过 4000 轮带 6 维 Sim2Real 域随机化及“1/4 免推子集 + 瞬时狠踹 + `0.1~2.0 s` 持续外力推拽”的平地正式训练（4096 并行环境，`enabled_self_collisions=True`，`mean_episode_length = 990.8`、`time_out = 0.996`、`base_contact = 0.004`、`hip_contact = 0.000`、三轴速度课程全部达到 `1.0`）、ONNX 导出及 MuJoCo 全向与持续硬拽实测（原地站立倾角 `0.7°`、前进 `1.0 m/s` 倾角 `1.6°`、后退 `-0.8 m/s` 倾角 `0.6°`、横移 `±0.4 m/s` 倾角 `1.3°~1.6°` 且 FL 前轮摆幅 `2.96 cm`、转向 `0.8 rad/s` 倾角 `1.8°`；持续横拽 `80 N + 6 N·m (1.5 s)` 接突然松手从旧版 `176.2°` 翻车提升至 `2.6°` 稳过，暴力侧翻冲击 `vy±1.5 + roll±2.0` 最大倾角由 `12.6°` 降至 `3.7°`）；复杂地形通过率与实机硬件动力学部署仍待后续专项分支推进。
+平地 4000 轮训练、ONNX 一致性、全向运动和持续推拽已通过团队验收，指标和权重 SHA256 见 [实验记录](experiments/2026-12-03-flat-dr-sustained.md)。复杂地形目前只验证了场景加载，实机动力学与控制仍待验收。

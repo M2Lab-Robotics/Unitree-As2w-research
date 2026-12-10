@@ -83,3 +83,7 @@ deploy/configs/*.local.yaml
 
 # Server engine checkout and resolved training package list
 .deps/
+
+# Local editor settings and MuJoCo diagnostics
+.vscode/
+MUJOCO_LOG.TXT

@@ -32,5 +32,4 @@ class LocomotionPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     )
     experiment_name = "as2w_flat"
     logger = "tensorboard"
-    # logger = "tensorboard"
     wandb_project = "AS2W"

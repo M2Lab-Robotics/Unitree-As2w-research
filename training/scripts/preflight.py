@@ -15,7 +15,7 @@ from deploy.common.runtime import load_config
 
 def check_assets():
     cfg = load_config()
-    urdf_path = ROOT / "as2w_model/as2w.urdf"
+    urdf_path = ROOT / "as2w_model/as2w_real.urdf"
     urdf = ET.parse(urdf_path).getroot()
     movable = {j.attrib["name"]: j for j in urdf.findall("joint") if j.attrib["type"] != "fixed"}
     names = cfg["joint_names"]
