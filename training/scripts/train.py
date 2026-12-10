@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 """Launch Isaac Sim Simulator first."""
 
 import argparse
+import os
 import sys
 
 from isaaclab.app import AppLauncher
@@ -19,6 +20,7 @@ import cli_args
 
 # add argparse arguments
 parser = argparse.ArgumentParser(description="Train an RL agent with RSL-RL.")
+parser.add_argument("--distributed", action="store_true", help="Synchronous loco_rl_distributed PPO via torchrun; num_envs is per GPU.")
 parser.add_argument("--video", action="store_true", default=False, help="Record videos during training.")
 parser.add_argument("--video_length", type=int, default=200, help="Length of the recorded video (in steps).")
 parser.add_argument("--video_interval", type=int, default=2000, help="Interval between video recordings (in steps).")
@@ -31,6 +33,12 @@ cli_args.add_rsl_rl_args(parser)
 # append AppLauncher cli args
 AppLauncher.add_app_launcher_args(parser)
 args_cli, hydra_args = parser.parse_known_args()
+if int(os.environ.get("WORLD_SIZE", "1")) > 1 and not args_cli.distributed:
+    parser.error("torchrun requires --distributed; independent workers must not write the same logs")
+if args_cli.distributed and int(os.environ.get("WORLD_SIZE", "1")) < 2:
+    parser.error("--distributed requires torchrun with at least two workers")
+if args_cli.distributed and args_cli.video:
+    parser.error("Video recording is currently supported only in single-GPU mode")
 
 # always enable cameras to record video
 if args_cli.video:
@@ -38,6 +46,11 @@ if args_cli.video:
 
 # clear out sys.argv for Hydra
 sys.argv = [sys.argv[0]] + hydra_args
+
+# Give concurrent Kit processes distinct engine logs (training logs are rank-0 only).
+if args_cli.distributed:
+    kit_log = f"/tmp/as2w-kit-rank{os.environ['RANK']}-{os.getpid()}.log"
+    args_cli.kit_args += f" --/log/file={kit_log}"
 
 # launch omniverse app
 app_launcher = AppLauncher(args_cli)
@@ -89,10 +102,20 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         args_cli.max_iterations if args_cli.max_iterations is not None else agent_cfg.max_iterations
     )
 
+    rank, world_size = 0, 1
+    if args_cli.distributed:
+        from loco_rl_distributed.distributed import initialize
+        rank, world_size, device = initialize()
+        env_cfg.sim.device = agent_cfg.device = device
+        agent_cfg.seed += rank
+        print(f"[AS2W distributed] rank={rank}/{world_size}, device={device}, "
+              f"num_envs_per_rank={env_cfg.scene.num_envs}, total_envs={env_cfg.scene.num_envs * world_size}")
+
     # set the environment seed
     # note: certain randomizations occur in the environment initialization so we set the seed here
     env_cfg.seed = agent_cfg.seed
-    env_cfg.sim.device = args_cli.device if args_cli.device is not None else env_cfg.sim.device
+    if not args_cli.distributed:
+        env_cfg.sim.device = args_cli.device if args_cli.device is not None else env_cfg.sim.device
 
     # specify directory for logging experiments
     log_root_path = os.path.join("logs", "rsl_rl", agent_cfg.experiment_name)
@@ -103,6 +126,11 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     if agent_cfg.run_name:
         log_dir += f"_{agent_cfg.run_name}"
     log_dir = os.path.join(log_root_path, log_dir)
+    if args_cli.distributed:
+        import torch.distributed as dist
+        shared = [log_dir if rank == 0 else None]
+        dist.broadcast_object_list(shared, src=0)
+        log_dir = shared[0]
 
     # create isaac environment
     env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
@@ -129,27 +157,17 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     from deploy.common.runtime import load_config
     validate_environment(env, load_config())
 
-    # robot = env.unwrapped.scene["robot"]
-    # body_name = robot.body_names
-    # joint_name = robot.joint_names
-    # print(f"[INFO] Playing with the policy on the robot: {body_name}")
-    # print(f"[INFO] Playing with the policy on the joint: {joint_name}")
-
-    # if agent_cfg.policy.class_name == "ActorCriticEncoder":
-    #     from loco_rl.runners import OnPolicyRunner as LocoOnPolicyRunner
-    #     runner = LocoOnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
-    # else:
-    #     from rsl_rl.runners import OnPolicyRunner as RslOnPolicyRunner
-    #     runner = RslOnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
-
-    from loco_rl.runners import OnPolicyRunner
-    # from rsl_rl.runners import OnPolicyRunner
+    if args_cli.distributed:
+        from loco_rl_distributed.runners import OnPolicyRunner
+    else:
+        from loco_rl.runners import OnPolicyRunner
     runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
 
 
     # Snapshot the exact deployment contract beside checkpoints.
     from deploy.common.runtime import load_config
-    dump_yaml(os.path.join(log_dir, "params", "deploy.yaml"), load_config())
+    if rank == 0:
+        dump_yaml(os.path.join(log_dir, "params", "deploy.yaml"), load_config())
 
     # write git state to logs
     runner.add_git_repo_to_log(__file__)
@@ -160,16 +178,28 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             resume_log_root_path = os.path.join("logs", "rsl_rl", agent_cfg.resume_experiment)
             resume_log_root_path = os.path.abspath(resume_log_root_path)
         # get path to previous checkpoint
-        resume_path = get_checkpoint_path(resume_log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
+        resume_path = None
+        if rank == 0:
+            resume_path = get_checkpoint_path(resume_log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
+        if args_cli.distributed:
+            shared = [resume_path]
+            dist.broadcast_object_list(shared, src=0)
+            resume_path = shared[0]
         print(f"[INFO]: Loading model checkpoint from: {resume_path}")
+        # Keep the new deployment snapshot faithful to a resumed policy.
+        if args_cli.distributed:
+            saved_contract = load_config(Path(resume_path).parent / "params" / "deploy.yaml")
+            if saved_contract != load_config():
+                raise ValueError("Resume checkpoint deployment contract differs from current AS2W configuration")
         # load previously trained model
         runner.load(resume_path, pretrained=agent_cfg.pretrained)
 
     # dump the configuration into log-directory
-    dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
-    dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_cfg)
-    dump_pickle(os.path.join(log_dir, "params", "env.pkl"), env_cfg)
-    dump_pickle(os.path.join(log_dir, "params", "agent.pkl"), agent_cfg)
+    if rank == 0:
+        dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
+        dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_cfg)
+        dump_pickle(os.path.join(log_dir, "params", "env.pkl"), env_cfg)
+        dump_pickle(os.path.join(log_dir, "params", "agent.pkl"), agent_cfg)
 
     # run training
     runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)
@@ -180,6 +210,9 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
 
 if __name__ == "__main__":
     # run the main function
-    main()
-    # close sim app
-    simulation_app.close()
+    try:
+        main()
+    finally:
+        if torch.distributed.is_initialized():
+            torch.distributed.destroy_process_group()
+        simulation_app.close()

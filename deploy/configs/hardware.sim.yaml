@@ -1,0 +1,21 @@
+# SIMULATION-ONLY DDS bridge hardware mapping for local MuJoCo loopback testing.
+# NEVER use this file on a physical AS2W robot:
+#   - deploy/sim_to_real.py REJECTS sim_only: true unless --sim-bridge is explicitly passed.
+#   - --sim-bridge is strictly locked to loopback (--interface lo) and a non-zero DDS domain.
+# For real hardware, copy hardware.example.yaml to hardware.local.yaml and fill verified values.
+sim_only: true
+verified: true
+motor_indices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+motor_signs: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+position_offsets: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+motor_modes: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+mode_pr: 0
+mode_machine: 5
+command_topic: rt/lowcmd
+state_topic: rt/lowstate
+state_timeout: 0.2
+settle_seconds: 2.0
+max_inference_seconds: 0.02
+damping_kd: [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0]
+imu_frame: base_link
+torque_limits: [60.0, 60.0, 90.0, 60.0, 60.0, 90.0, 60.0, 60.0, 90.0, 60.0, 60.0, 90.0, 15.0, 15.0, 15.0, 15.0]

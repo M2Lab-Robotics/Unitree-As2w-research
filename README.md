@@ -2,8 +2,9 @@
 
 M2Lab 的 AS2W 轮足运动控制项目。结合 robot_lab、rl_sar 和 LocoWheeledLegged，将需要的源码直接放入本仓库，维护自己的训练、MuJoCo sim-to-sim 和 Python sim-to-real 模块。
 
-## 当前进展（2026-12-03）
+## 当前进展（2026-12-08）
 
+- 新增 `loco_rl_distributed` 双卡同步 PPO，保留原单卡路径；已在双 RTX 3090 上完成每卡 2048 环境、20 次更新，以及检查点恢复和 ONNX 导出短测。见[双卡实验记录](docs/experiments/2026-12-08-dual-gpu-ppo.md)。
 - 已修复原厂网格凸包造成的虚假自碰撞；Isaac Lab 与 MuJoCo 使用对应的简化几何碰撞体，训练保留自碰撞检测。
 - 已在 RTX 5000 Ada 服务器完成环境安装、引擎契约检查，以及 4096 并行环境、4000 轮平地域随机化训练。当前任务为 `AS2W-Flat-v0`，回放任务为 `AS2W-Flat-Play-v0`。
 - 已启用摩擦、机身质量/质心/惯量、电机增益、关节摩擦/转子惯量、执行延迟和观测噪声随机化；保留 1/4 免推环境，其余环境叠加瞬时推扰与随机时长持续外力/力矩。
@@ -15,6 +16,8 @@ M2Lab 的 AS2W 轮足运动控制项目。结合 robot_lab、rl_sar 和 LocoWhee
 training/
   as2w_tasks/          从上游适配的 AS2W 资产、任务、观测、动作、奖励与地形
   loco_rl/            从 LocoWheeledLegged 复制的 PPO、网络、存储与 runner
+  loco_rl_distributed/ 双卡同步 PPO 与 runner，复用 loco_rl 网络和存储
+  run_distributed.sh  双卡训练入口，环境数按每卡指定
   scripts/train.py    强化学习训练
   scripts/play.py     Isaac Lab 策略回放
   scripts/export_policy.py  导出 ONNX、配置和校验元数据
@@ -70,6 +73,17 @@ bash training/run.sh --num_envs 4096
 # 导出；替换实际目录和检查点
 .venv-train/bin/python training/scripts/export_policy.py logs/rsl_rl/as2w_flat/RUN_DIRECTORY/CHECKPOINT.pt --output exports/as2w/policy.onnx
 ```
+
+双卡共同训练同一个策略（从仓库根目录执行，建议在 tmux 会话中运行）：
+
+```bash
+bash training/run_distributed.sh --check-only
+# 每卡 2048 个环境，总计 4096；先完成短测再正式训练
+bash training/run_distributed.sh --num_envs 2048 --max_iterations 20 --run_name dual_gpu_check
+bash training/run_distributed.sh --num_envs 2048 --max_iterations 4000 --run_name dual_gpu_flat
+```
+
+`--num_envs` 为每张 GPU 的环境数，设备自动分配，无需额外设置 `--device`。双卡权重沿用原回放和导出格式；支持范围、恢复方式与验收命令见[训练说明](docs/training.md#双卡同步训练)。
 
 服务器安装、真实 Isaac/PPO 检查及平地正式训练已由成员在 RTX 5000 Ada 上验收。其他服务器仍应先运行 `--check-only`，再按显存扩大规模。服务器须具备兼容 Isaac Sim 的 NVIDIA GPU 与驱动，完整前提、版本约束和回放命令见 [训练说明](docs/training.md)。本地 `.venv` 用于 MuJoCo/部署，两套环境独立。
 

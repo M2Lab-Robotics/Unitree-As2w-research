@@ -49,6 +49,49 @@ uv run --locked python training/scripts/preflight.py
 
 当前任务基于平地 `AS2W-Flat-v0` 并已采用简化几何碰撞体（见 [仿真记录](simulation.md)）；`deploy/configs/as2w.yaml` 中将 `clip_actions` 放宽至 `[-4.0, +4.0]`（解锁轮速上限至 `±20 rad/s`，理论车速 `1.72 m/s`，保持 `5 Hz` 腿部低通滤波不变），奖励端收紧三轴速度跟踪 `std = 0.40`、强化 `y/yaw` 权重与 `joint_deviation_l2 = -0.45` / `hip_deviation_l2 = -0.2`，并新增腿部原始动作正则 `leg_action_l2`、轻度轮速正则 `wheel_joint_vel_l2` 及等长连杆轮轴前后偏置惩罚 `leg_fore_aft_l2 = -0.6`。现已开启完整 6 维平地 Sim2Real 域随机化（轮胎摩擦/低回弹、机身质量/质心/惯量、电机 `Kp/Kd` 增益、关节摩擦/转子惯量、`DelayedPDActuatorCfg` `0~15 ms` 执行延迟、全套观测噪声，以及“1/4 免推纯净子集 + 3/4 混合强扰动”：瞬时速度狠踹叠加 `0.1~2.0 s` 随机时长持续外力/力矩推拽 `Fx ±80 N / Fy ±70 N / Fz ±30 N / Tx,Ty ±6 N·m`）；复杂地形与实机标定将在后续分支逐步推进。
 
+## 双卡同步训练
+
+`training/loco_rl_distributed/` 由本地 `loco_rl` 的 PPO 与 runner 适配，复用原网络和 rollout storage。原单卡算法仍位于 `training/loco_rl/`，`training/run.sh` 继续使用单卡路径。分布式模式由 `torchrun` 为每张 GPU 启动一个进程：各卡独立采样，更新前平均梯度，再进行梯度范数裁剪；同时同步初始参数、全局优势均值/方差和自适应 KL 学习率。
+
+从仓库根目录执行：
+
+```bash
+# 每卡 8 个环境、2 次真实 PPO 更新
+bash training/run_distributed.sh --check-only
+# 每卡 2048 个环境，总共 4096 个；先做短测
+bash training/run_distributed.sh --num_envs 2048 --max_iterations 20 --run_name dual_gpu_check
+# 正式训练，建议在 tmux 会话中运行
+bash training/run_distributed.sh --num_envs 2048 --max_iterations 4000 --run_name dual_gpu_flat
+```
+
+`--num_envs` 是**每张卡**的环境数；每卡 4096 意味着总计 8192，PPO 每次更新的全局采样量也会翻倍。比较单卡与双卡速度时，应先保持全局环境数一致。两张卡共享 CPU 和系统内存，双卡不保证线性加速。脚本清除 `CUDA_VISIBLE_DEVICES` 的重编号影响，固定使用物理 GPU 0、1，设备由 `LOCAL_RANK` 自动指定；不要额外传 `--device` 或 `agent.device`。
+
+仅 rank 0 写 TensorBoard、配置快照和检查点；各卡的损失及环境指标汇总，吞吐与采样步数按全局环境数记录。环境种子为基础种子加 rank。正常训练结束前会检查两卡参数完全一致。首次创建不同随机网络后，由 rank 0 广播同一初始参数。
+
+恢复原单卡或双卡检查点：
+
+```bash
+bash training/run_distributed.sh --num_envs 2048 --max_iterations 1000 \
+  --resume --load_run RUN_DIRECTORY --checkpoint CHECKPOINT.pt --run_name dual_gpu_resume
+```
+
+恢复从检查点记录的下一轮开始；`--max_iterations` 表示本次额外训练的轮数。保留模型、优化器和学习率，恢复仿真时会重建环境，并不恢复机器人状态或随机数序列。多卡检查点仍可由原 `play.py` 和 `export_policy.py` 读取，导出命令与单卡一致。多卡与单卡 runner 的迭代恢复行为不同：原单卡 runner 仍从检查点中的迭代号开始。
+
+当前分布式支持范围为 AS2W 的前馈 ActorCritic、无经验归一化、无 RND/对称增强及 TensorBoard；不支持的配置会明确报错。各进程必须使用相同环境数量、rollout 长度与更新配置。任一进程异常时由 torchrun 终止同一训练的其他进程；在 tmux 中对 torchrun 按 Ctrl+C 可结束双卡训练。启动时的旧 GLU/Warp 告警需另行排查，本适配不改变系统依赖。
+
+可重复的算法与通信验收（不启动 Isaac）：
+
+```bash
+# 两个 CPU 进程，检查梯度参考值、全局归一化、非有限梯度、PPO 同步、恢复及导出
+.venv-train/bin/python -m torch.distributed.run --standalone --nproc_per_node=2 \
+  training/scripts/check_distributed.py --cpu --output /tmp/as2w-dist-cpu-check
+# 两张 GPU / NCCL；每次使用新的输出目录
+.venv-train/bin/python -m torch.distributed.run --standalone --nproc_per_node=2 \
+  training/scripts/check_distributed.py --output /tmp/as2w-dist-gpu-check
+```
+
+2026-12-08 本机双 RTX 3090 验收：CPU/Gloo 与双卡/NCCL 的梯度参考值、全局归一化、非有限梯度保护、模型/优化器/学习率同步、恢复训练、单一日志写入及 ONNX 导出均通过。真实 Isaac 任务每卡 2048 环境，共 4096 环境完成 20 次更新，累计 1,966,080 步，排除前 5 次更新的全局平均吞吐约 70,761 步/秒；随后从 `model_19.pt` 成功恢复并完成第 20、21 轮。测试仅验证运行与同步正确性，不代表策略收敛或双卡线性加速。当前主机生成的详细结果位于 `logs/distributed_validation_20261208/results.json`，日志与模型属于本机产物，不随 Git 分发。原有 18 项离线回归测试全部通过。
+
 ## 统一策略契约
 
 `deploy/configs/as2w.yaml` 定义策略顺序：

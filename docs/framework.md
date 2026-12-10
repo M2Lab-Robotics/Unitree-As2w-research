@@ -17,9 +17,10 @@
 ## 明确的适配
 
 - 将 LocoWheeledLegged 的任务包改为本地 `as2w_tasks`，保留 `loco_rl` 算法实现与文件原有版权声明。
+- 在 `training/loco_rl_distributed/` 中适配原 PPO/runner，实现双卡同步更新，复用 `loco_rl` 的网络、存储与工具；原单卡源码保持独立，沿用原文件版权声明。
 - Go2W 模型引用改为厂家 AS2W URDF，关节名去除 `_joint` 后缀，机身名改为 `base_link`。
 - 基线采用 57 维无历史观测、16 维动作；没有直接沿用 LocoWheeledLegged 的多帧观测。其旧检查点不能直接用于此基线。
-- 改为平地任务、TensorBoard 日志和无执行器延迟的初始配置，部分域随机化暂关闭。
+- 采用平地任务与 TensorBoard 日志；当前域随机化和执行器延迟范围以 `docs/training.md` 和任务配置为准。
 - 统一原始动作、EMA/IIR 滤波、目标缩放和限幅的顺序。Isaac Lab 的 `clip` 是对处理后的目标限幅，训练任务已据共享配置换算，避免小腿目标错误截到 -1rad。
 - MuJoCo 与实机共用同一个 Python 策略运行时；各自仅负责状态来源与指令落点。
 - sim-to-real 使用 AS2W 已接收状态对应的 `unitree_hg` 消息结构，但具体电机模式、索引和控制权流程仍待交付资料核实。
@@ -30,4 +31,4 @@
 
 ## 当前边界
 
-代码集成与本地合成模型测试已完成，不等于训练和实机通过。已补服务器固定版本安装入口，GPU实际验收待进行；当前无训练好的 AS2W 权重、无真实硬件闭环验收。模型查看使用 MuJoCo 场景；早期 scripts/ 脚本已删除。
+平地训练、策略导出与 MuJoCo Sim2Sim 已有团队验收记录；双卡同步 PPO 已通过双 RTX 3090 短测、恢复与导出检查，尚不代表双卡策略长期收敛验收。复杂地形与真实硬件闭环仍待验证。最新范围见 README 和 `docs/experiments/`；模型查看使用 MuJoCo 场景，早期 scripts/ 脚本已删除。
