@@ -26,7 +26,7 @@ using Clock=std::chrono::steady_clock;
 static volatile std::sig_atomic_t interrupted=0;
 static double elapsed(Clock::time_point since) { return std::chrono::duration<double>(Clock::now()-since).count(); }
 
-static int run(const std::map<std::string,std::string>& args,bool sim,bool execute,bool takeover,bool hold_current) {
+static int run(const std::map<std::string,std::string>& args,bool sim,bool execute,bool takeover,bool hold_current,bool auto_enter) {
     require(execute,"Use as2w_shadow for read-only inference; command publishing requires --execute");
     require(!takeover || hold_current,"--takeover requires --hold-current to avoid a passive gap");
     // Parse and validate every execution parameter BEFORE opening DDS or any SDK client.
@@ -43,9 +43,9 @@ static int run(const std::map<std::string,std::string>& args,bool sim,bool execu
     require(sim ? (iface=="lo" && domain>0) : (iface!="lo" && domain==0),"Simulation requires loopback/nonzero domain; physical execution requires domain 0");
     require(if_nametoindex(iface.c_str())!=0,"Network interface does not exist");
     const double duration=args.count("--seconds") ? std::stod(args.at("--seconds")) : 10;
-    require(std::isfinite(duration) && duration>0,"seconds must be positive and finite");
+    require(std::isfinite(duration) && duration>=0,"seconds must be non-negative and finite");
     const double policy_duration=args.count("--policy-seconds") ? std::stod(args.at("--policy-seconds")) : duration;
-    require(std::isfinite(policy_duration) && policy_duration>0,"policy-seconds must be positive and finite");
+    require(std::isfinite(policy_duration) && policy_duration>=0,"policy-seconds must be non-negative and finite");
     const std::string source=args.count("--command-source") ? args.at("--command-source") : "zero";
     require(source=="zero" || source=="remote","Invalid command source");
     const std::string control_mode=args.count("--control-mode") ? args.at("--control-mode") : "pd";
@@ -107,7 +107,7 @@ static int run(const std::map<std::string,std::string>& args,bool sim,bool execu
         }
     };
     Json report={{"sim_bridge",sim},{"domain_id",domain},{"interface",iface},
-                 {"control_mode",control_mode},
+                 {"control_mode",control_mode},{"auto_enter",auto_enter},
                  {"reason","completed"},{"published_cmds",0},{"damping_cmds",0},
                  {"started_settle",false},{"policy_enabled",false},{"stopped_by_select",false}};
     Vec16 max_torque{};
@@ -199,7 +199,7 @@ static int run(const std::map<std::string,std::string>& args,bool sim,bool execu
         auto started=Clock::now(),deadline=started,previous=started;
         auto state_entered=started;
         std::string timed_state;
-        while (!interrupted && elapsed(started)<duration) {
+        while (!interrupted && (duration==0.0 || elapsed(started)<duration)) {
             const double interval=elapsed(previous);
             max_interval=std::max(max_interval,interval);
             require(interval<=mapping.state_timeout,"Control loop interval exceeded its timing budget");
@@ -247,6 +247,13 @@ static int run(const std::map<std::string,std::string>& args,bool sim,bool execu
             if (remote.start) rl.control.current_gamepad=Input::Gamepad::A;
             if (remote.policy) rl.control.current_gamepad=Input::Gamepad::RB_DPadUp;
             if (remote.getdown) rl.control.current_gamepad=Input::Gamepad::B;
+            if (auto_enter && !report["policy_enabled"].get<bool>()) {
+                const auto cur=rl.fsm.current_state_->GetStateName();
+                if (cur=="RLFSMStatePassive" && !report["started_settle"].get<bool>())
+                    rl.control.current_gamepad=Input::Gamepad::A;
+                else if (cur=="RLFSMStateGetUp")
+                    rl.control.current_gamepad=Input::Gamepad::RB_DPadUp;
+            }
             const Vec3 velocity=source=="remote" ? remote.velocity : Vec3{};
             rl.control.x=velocity[0]; rl.control.y=velocity[1]; rl.control.yaw=velocity[2];
             rl.StateController(&rl.robot_state,&rl.robot_command);
@@ -283,7 +290,7 @@ static int run(const std::map<std::string,std::string>& args,bool sim,bool execu
                 ++trace_frames; last_trace=Clock::now();
             }
             for (size_t j=0;j<16;++j) max_torque[j]=std::max(max_torque[j],std::abs(torque[j]));
-            if (policy_started!=Clock::time_point{} && elapsed(policy_started)>=policy_duration) {
+            if (policy_duration>0.0 && policy_started!=Clock::time_point{} && elapsed(policy_started)>=policy_duration) {
                 report["reason"]="policy_duration_reached";
                 break;
             }
@@ -374,22 +381,23 @@ int main(int argc,char** argv) {
     std::signal(SIGTERM,[](int){interrupted=1;});
     try {
         std::map<std::string,std::string> args;
-        bool sim=false,execute=false,takeover=false,hold_current=false;
+        bool sim=false,execute=false,takeover=false,hold_current=false,auto_enter=false;
         for (int i=1;i<argc;++i) {
             const std::string key=argv[i];
             if (key=="--sim-bridge") { sim=true; continue; }
             if (key=="--execute") { execute=true; continue; }
             if (key=="--takeover") { takeover=true; continue; }
             if (key=="--hold-current") { hold_current=true; continue; }
+            if (key=="--auto-enter") { auto_enter=true; continue; }
             if (key=="--help") {
-                std::cout<<"as2w_control --policy policy.onnx --config policy.yaml --hardware hardware.yaml --interface IFACE --execute [--control-mode pd|tau] [--sim-bridge --domain-id 1] [--takeover --hold-current] [--seconds 10] [--policy-seconds 1] [--trace trial.jsonl] [--command-source zero|remote]\n";
+                std::cout<<"as2w_control --policy policy.onnx --config policy.yaml --hardware hardware.yaml --interface IFACE --execute [--control-mode pd|tau] [--auto-enter] [--sim-bridge --domain-id 1] [--takeover --hold-current] [--seconds 10] [--policy-seconds 1] [--trace trial.jsonl] [--command-source zero|remote]\n";
                 return 0;
             }
             require(std::set<std::string>{"--policy","--config","--hardware","--interface","--domain-id","--seconds","--policy-seconds","--trace","--command-source","--control-mode"}.count(key) && i+1<argc,"Unknown or incomplete option: "+key);
             require(!args.count(key),"Duplicated option: "+key); args[key]=argv[++i];
         }
         for (auto key:{"--policy","--config","--hardware","--interface"}) require(args.count(key),std::string("Missing ")+key);
-        return run(args,sim,execute,takeover,hold_current);
+        return run(args,sim,execute,takeover,hold_current,auto_enter);
     } catch (const std::exception& error) {
         std::cout<<"[SUMMARY] "<<Json({{"reason",error.what()},{"published_cmds",0}}).dump()<<std::endl;
         return 1;

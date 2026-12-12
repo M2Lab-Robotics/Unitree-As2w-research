@@ -329,6 +329,76 @@ def test_pack_motor_commands_pd_and_tau_modes():
         pack_motor_commands(make_cmds(), cfg, hw, q, dq, bad_q, dq_des, limits, active=True, control_mode="pd")
 
 
+def test_remote_switcher_trigger_safety_and_cmd(tmp_path):
+    from types import SimpleNamespace
+    from deploy.common.remote_controller import KeyMap, RemoteController, pack_wireless_remote
+    from deploy.remote_switcher import (
+        build_control_cmd,
+        check_entry_safety,
+        is_stop_pressed,
+        is_trigger_pressed,
+    )
+
+    def make_remote(buttons):
+        rc = RemoteController()
+        rc.set(pack_wireless_remote(buttons=buttons))
+        return rc
+
+    assert is_trigger_pressed(make_remote((KeyMap.R1, KeyMap.start)), "r1+start")
+    assert not is_trigger_pressed(make_remote((KeyMap.start,)), "r1+start")
+    assert not is_trigger_pressed(make_remote((KeyMap.L2, KeyMap.A)), "r1+start")
+    assert is_trigger_pressed(make_remote((KeyMap.R1, KeyMap.A)), "r1+a")
+    assert is_trigger_pressed(make_remote((KeyMap.L1, KeyMap.Y)), "l1+y")
+    assert is_trigger_pressed(make_remote((KeyMap.F1,)), "f1")
+
+    assert is_stop_pressed(make_remote((KeyMap.select,)))
+    assert is_stop_pressed(make_remote((KeyMap.L1, KeyMap.X)))
+    assert not is_stop_pressed(make_remote((KeyMap.L1, KeyMap.Y)))
+
+    hw = {
+        "mode_machine": 2,
+        "mode_pr": 0,
+        "motor_indices": list(range(16)),
+        "motor_modes": [1] * 16,
+    }
+    def make_state(tilt_deg=0.0, dq0=0.0, mode_machine=2, motor_mode=1):
+        rad = np.deg2rad(tilt_deg)
+        quat = [float(np.cos(rad / 2.0)), float(np.sin(rad / 2.0)), 0.0, 0.0]
+        motors = [SimpleNamespace(mode=motor_mode, q=0.0, dq=0.0) for _ in range(35)]
+        motors[0].dq = dq0
+        return SimpleNamespace(
+            mode_machine=mode_machine,
+            mode_pr=0,
+            motor_state=motors,
+            imu_state=SimpleNamespace(quaternion=quat),
+        )
+
+    assert check_entry_safety(make_state(), hw)[0] is True
+    assert check_entry_safety(make_state(tilt_deg=20.0), hw)[0] is False
+    assert check_entry_safety(make_state(tilt_deg=20.0), hw, sim_bridge=True)[0] is True
+    assert check_entry_safety(make_state(dq0=1.5), hw)[0] is False
+    assert check_entry_safety(make_state(mode_machine=5), hw)[0] is False
+    assert check_entry_safety(make_state(motor_mode=0), hw)[0] is False
+
+    args = SimpleNamespace(
+        control_bin=tmp_path / "as2w_control",
+        policy=tmp_path / "policy.onnx",
+        config=tmp_path / "policy.yaml",
+        hardware=tmp_path / "hardware.local.yaml",
+        interface="enp131s0",
+        control_mode="pd",
+        command_source="remote",
+        sim_bridge=False,
+        domain_id=None,
+        no_auto_enter=False,
+    )
+    cmd = build_control_cmd(args, trace_path=tmp_path / "t.jsonl")
+    for flag in ("--execute", "--takeover", "--hold-current", "--auto-enter", "--control-mode", "pd"):
+        assert flag in cmd
+    assert cmd[cmd.index("--seconds") + 1] == "0"
+    assert cmd[cmd.index("--policy-seconds") + 1] == "0"
+
+
 @pytest.mark.sdk
 @pytest.mark.skipif(importlib.util.find_spec("unitree_sdk2py") is None, reason="unitree_sdk2py not installed")
 def test_two_process_dds_bridge_roundtrip_with_synthetic_policy(policy, tmp_path):
