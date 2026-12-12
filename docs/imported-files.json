@@ -475,6 +475,94 @@
       "integrated_sha256": "661b14b7160ee0d7f30c234e9885875ac5d5686897c5bc22bdec875189d27075",
       "modified": false,
       "derived_from": "training/loco_rl/runners/__init__.py"
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "src/rl_sar/library/core/inference_runtime/inference_runtime.hpp",
+      "destination": "deploy/cpp/inference_runtime.hpp",
+      "source_sha256": "ead1b002a2c1fd097aaf7c9a64edf48199a7fd40c217715b29276dfeffd43dbc",
+      "integrated_sha256": "00346f60f24dc28927420c2fa7af4f78bd1e9a82ba1554fda5b05248d7bb47b8",
+      "modified": true
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "src/rl_sar/library/core/inference_runtime/inference_runtime.cpp",
+      "destination": "deploy/cpp/inference_runtime.cpp",
+      "source_sha256": "11e19ccdbb8f5a218367a535a7efa9f27ff1d77b48c999802d08a9308c7648dd",
+      "integrated_sha256": "156abc3f0bc25e256f8612beb02709439ab4d416fd5b9b031db6a60c590b3209",
+      "modified": true
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "src/rl_sar/library/core/fsm/fsm.hpp",
+      "destination": "deploy/cpp/rl_sar/fsm.hpp",
+      "source_sha256": "27219ca6b88200b1cc3e0ca6a805379917510f1936d744a8404538d42135d8f9",
+      "integrated_sha256": "27219ca6b88200b1cc3e0ca6a805379917510f1936d744a8404538d42135d8f9",
+      "modified": false
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "src/rl_sar/library/core/logger/logger.hpp",
+      "destination": "deploy/cpp/rl_sar/logger.hpp",
+      "source_sha256": "53e0d41f9e8953a9a83331bdd62398a17a7f60bc97661aac3a61b622fcda6c42",
+      "integrated_sha256": "53e0d41f9e8953a9a83331bdd62398a17a7f60bc97661aac3a61b622fcda6c42",
+      "modified": false
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "src/rl_sar/fsm_robot/fsm_go2w.hpp",
+      "destination": "deploy/cpp/rl_sar/fsm_as2w.hpp",
+      "source_sha256": "93b450048d23a4e4c062f888a906036521c2657cbaf4682bdaf69921c844ac6a",
+      "integrated_sha256": "0fbb87a0c0b9b9f61ac8c7f674517832d11c96d7b9fc4053e51a9f28483085ae",
+      "modified": true
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "src/rl_sar/library/core/rl_sdk/rl_sdk.hpp",
+      "destination": "deploy/cpp/rl_sar/rl_context.hpp",
+      "source_sha256": "2a130e31d503b6369b1e1ff700b40ce226f44d45e449c6d31a080a0235a666e6",
+      "integrated_sha256": "b2f771e13ac54e5b0048712f68a8e4be8ca31c0e368377aa2d3289bb778deb4c",
+      "modified": true
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "src/rl_sar/library/core/rl_sdk/rl_sdk.cpp",
+      "destination": "deploy/cpp/rl_sar/rl_context.cpp",
+      "source_sha256": "ddb40f684fcde8086f1211c6da244456cc1280ca7633b1a70138953be613f1b9",
+      "integrated_sha256": "dfe3c9e562ec07fed590a275c433d16a6e3b901329eb1300d1fdd27a75dfe247",
+      "modified": true
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "src/rl_sar/src/rl_real_g1.cpp",
+      "destination": "deploy/cpp/hg_command.hpp",
+      "source_sha256": "f37a4bbd4aa5a548a67ddb42ba068c4b759bb07c945ff3cdb319927e4e548306",
+      "integrated_sha256": "51ec44cb6ede9e2312ebdebb94a913fb04c39126b72c6e2a39694a132e99c6e8",
+      "modified": true
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "src/rl_sar/src/rl_real_go2.cpp",
+      "destination": "deploy/cpp/control.cpp",
+      "source_sha256": "39b5b2638b1337edb56e39d958a77e4676ac4c163fec1980dd6bafa2dc66058d",
+      "integrated_sha256": "25ce83553f2fd6029b7dadc7993130d1cee6553b5007159e453c16897f2f320e",
+      "modified": true
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "src/rl_sar/library/core/rl_sdk/rl_sdk.cpp",
+      "destination": "deploy/cpp/policy.cpp",
+      "source_sha256": "ddb40f684fcde8086f1211c6da244456cc1280ca7633b1a70138953be613f1b9",
+      "integrated_sha256": "d2db29d966a3482b3709d7b50e4f3b741cb4431e22cb16766081ee143db2874a",
+      "modified": true
+    },
+    {
+      "upstream": "rl_sar",
+      "source": "src/rl_sar/src/rl_real_g1.cpp",
+      "destination": "deploy/cpp/shadow.cpp",
+      "source_sha256": "f37a4bbd4aa5a548a67ddb42ba068c4b759bb07c945ff3cdb319927e4e548306",
+      "integrated_sha256": "fe549885ae5dd366854a18546f3c8ebda9c37faa5513e2de0e0b6b0a70cc1850",
+      "modified": true
     }
   ],
   "adapted_glue": [
