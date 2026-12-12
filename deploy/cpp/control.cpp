@@ -48,6 +48,8 @@ static int run(const std::map<std::string,std::string>& args,bool sim,bool execu
     require(std::isfinite(policy_duration) && policy_duration>0,"policy-seconds must be positive and finite");
     const std::string source=args.count("--command-source") ? args.at("--command-source") : "zero";
     require(source=="zero" || source=="remote","Invalid command source");
+    const std::string control_mode=args.count("--control-mode") ? args.at("--control-mode") : "pd";
+    require(control_mode=="pd" || control_mode=="tau","Invalid control mode");
     Policy policy(args.at("--policy"),args.at("--config"));
     std::ofstream trace;
     if (args.count("--trace")) {
@@ -105,6 +107,7 @@ static int run(const std::map<std::string,std::string>& args,bool sim,bool execu
         }
     };
     Json report={{"sim_bridge",sim},{"domain_id",domain},{"interface",iface},
+                 {"control_mode",control_mode},
                  {"reason","completed"},{"published_cmds",0},{"damping_cmds",0},
                  {"started_settle",false},{"policy_enabled",false},{"stopped_by_select",false}};
     Vec16 max_torque{};
@@ -262,7 +265,9 @@ static int run(const std::map<std::string,std::string>& args,bool sim,bool execu
                 if (policy_started==Clock::time_point{}) policy_started=Clock::now();
             }
             Vec16 torque{};
-            auto command=make_torque_command(mapping,hw,rl.robot_state,rl.robot_command,&torque);
+            auto command=control_mode=="pd"
+                ? make_pd_command(mapping,hw,rl.robot_state,rl.robot_command,&torque)
+                : make_torque_command(mapping,hw,rl.robot_state,rl.robot_command,&torque);
             require(elapsed(rx)<=mapping.state_timeout,"Robot state became stale before command write");
             require(publisher->Write(command),"DDS command write failed");
             ++published;
@@ -377,10 +382,10 @@ int main(int argc,char** argv) {
             if (key=="--takeover") { takeover=true; continue; }
             if (key=="--hold-current") { hold_current=true; continue; }
             if (key=="--help") {
-                std::cout<<"as2w_control --policy policy.onnx --config policy.yaml --hardware hardware.yaml --interface IFACE --execute [--sim-bridge --domain-id 1] [--takeover --hold-current] [--seconds 10] [--policy-seconds 1] [--trace trial.jsonl] [--command-source zero|remote]\n";
+                std::cout<<"as2w_control --policy policy.onnx --config policy.yaml --hardware hardware.yaml --interface IFACE --execute [--control-mode pd|tau] [--sim-bridge --domain-id 1] [--takeover --hold-current] [--seconds 10] [--policy-seconds 1] [--trace trial.jsonl] [--command-source zero|remote]\n";
                 return 0;
             }
-            require(std::set<std::string>{"--policy","--config","--hardware","--interface","--domain-id","--seconds","--policy-seconds","--trace","--command-source"}.count(key) && i+1<argc,"Unknown or incomplete option: "+key);
+            require(std::set<std::string>{"--policy","--config","--hardware","--interface","--domain-id","--seconds","--policy-seconds","--trace","--command-source","--control-mode"}.count(key) && i+1<argc,"Unknown or incomplete option: "+key);
             require(!args.count(key),"Duplicated option: "+key); args[key]=argv[++i];
         }
         for (auto key:{"--policy","--config","--hardware","--interface"}) require(args.count(key),std::string("Missing ")+key);

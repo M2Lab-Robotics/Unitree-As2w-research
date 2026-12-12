@@ -267,6 +267,68 @@ def test_virtual_remote_teleop_buttons_sticks_and_gantry():
     assert KeyMap.select in buttons
 
 
+def test_pack_motor_commands_pd_and_tau_modes():
+    from types import SimpleNamespace
+    from deploy.sdk_sim_bridge import hardware_cmd_to_policy_torque
+    from deploy.sim_to_real import pack_motor_commands
+
+    cfg = load_config()
+    hw = {
+        "motor_indices": [34, 2, 19, 0, 5, 6, 7, 8, 9, 10, 11, 12, 20, 21, 22, 23],
+        "motor_signs": [1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1],
+        "position_offsets": [0.1 * (i - 7) for i in range(16)],
+        "motor_modes": [1] * 16,
+    }
+    q = np.linspace(-0.4, 0.4, 16)
+    dq = np.linspace(-2.0, 2.0, 16)
+    q_des = np.linspace(-0.2, 0.5, 16)
+    dq_des = np.linspace(-3.0, 3.0, 16)
+    limits = np.asarray(cfg["torque_limits"], dtype=float)
+    make_cmds = lambda: [SimpleNamespace(mode=0, q=9.0, dq=9.0, tau=9.0, kp=9.0, kd=9.0) for _ in range(35)]
+
+    # Idle before pressing Start
+    cmds_idle = make_cmds()
+    pack_motor_commands(cmds_idle, cfg, hw, q, dq, q_des, dq_des, limits, active=False, control_mode="pd")
+    for j, idx in enumerate(hw["motor_indices"]):
+        c = cmds_idle[idx]
+        assert c.mode == 1 and c.q == 0.0 and c.dq == 0.0 and c.kp == 0.0 and c.kd == 0.0 and c.tau == 0.0
+
+    # Motor-side PD mode (default)
+    cmds_pd = make_cmds()
+    pack_motor_commands(cmds_pd, cfg, hw, q, dq, q_des, dq_des, limits, active=True, control_mode="pd")
+    signs = np.asarray(hw["motor_signs"], dtype=float)
+    offsets = np.asarray(hw["position_offsets"], dtype=float)
+    for j, idx in enumerate(hw["motor_indices"]):
+        c = cmds_pd[idx]
+        assert c.mode == 1 and c.tau == 0.0
+        assert c.kp == cfg["rl_kp"][j] and c.kd == cfg["rl_kd"][j]
+        if j >= 12:
+            assert c.q == 0.0 and np.isclose(c.dq, signs[j] * dq_des[j])
+        else:
+            assert np.isclose(c.q, signs[j] * q_des[j] + offsets[j])
+            assert np.isclose(c.dq, signs[j] * dq_des[j])
+    expected_unclipped = np.asarray(cfg["rl_kp"]) * (q_des - q) + np.asarray(cfg["rl_kd"]) * (dq_des - dq)
+    expected_unclipped[12:] = np.asarray(cfg["rl_kd"])[12:] * (dq_des[12:] - dq[12:])
+    tau_from_pd, is_damp = hardware_cmd_to_policy_torque(cmds_pd, q, dq, hw, np.full(16, 1e6))
+    np.testing.assert_allclose(tau_from_pd, expected_unclipped, atol=1e-12)
+    assert not is_damp
+
+    # Host-side clipped tau mode
+    cmds_tau = make_cmds()
+    pack_motor_commands(cmds_tau, cfg, hw, q, dq, q_des, dq_des, limits, active=True, control_mode="tau")
+    for idx in hw["motor_indices"]:
+        c = cmds_tau[idx]
+        assert c.q == 0.0 and c.dq == 0.0 and c.kp == 0.0 and c.kd == 0.0
+    tau_from_tau, _ = hardware_cmd_to_policy_torque(cmds_tau, q, dq, hw, np.full(16, 1e6))
+    np.testing.assert_allclose(tau_from_tau, np.clip(pd_torque(cfg, q, dq, q_des, dq_des), -limits, limits), atol=1e-12)
+
+    # Non-finite target rejected in PD mode
+    bad_q = q_des.copy()
+    bad_q[0] = float("nan")
+    with pytest.raises(ValueError, match="Non-finite motor target"):
+        pack_motor_commands(make_cmds(), cfg, hw, q, dq, bad_q, dq_des, limits, active=True, control_mode="pd")
+
+
 @pytest.mark.sdk
 @pytest.mark.skipif(importlib.util.find_spec("unitree_sdk2py") is None, reason="unitree_sdk2py not installed")
 def test_two_process_dds_bridge_roundtrip_with_synthetic_policy(policy, tmp_path):
@@ -294,6 +356,7 @@ def test_two_process_dds_bridge_roundtrip_with_synthetic_policy(policy, tmp_path
     assert bridge.returncode == 0, b_err
     ctrl_summary = json.loads([line for line in c_out.splitlines() if line.startswith("[SUMMARY] ")][-1][10:])
     bridge_summary = json.loads([line for line in b_out.splitlines() if line.startswith("[BRIDGE_SUMMARY] ")][-1][17:])
+    assert ctrl_summary["control_mode"] == "pd"
     assert ctrl_summary["started_settle"] and ctrl_summary["policy_enabled"] and ctrl_summary["stopped_by_select"]
     assert ctrl_summary["inferred_steps"] > 10 and ctrl_summary["published_cmds"] > 100
     assert bridge_summary["rx_cmds"] > 100 and bridge_summary["crc_errors"] == 0 and bridge_summary["finite_state"]
