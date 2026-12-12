@@ -39,6 +39,37 @@ inline void finish_crc(LowCmd& command) {
     std::memcpy(words.data(),&command,sizeof(command));
     command.crc()=Crc32Core(words.data(),words.size()-1);
 }
+inline LowCmd make_pd_command(const Mapping& hw,const Json& hardware,
+                              const RobotState<float>& state,const RobotCommand<float>& target,
+                              Vec16* estimated=nullptr) {
+    auto command=empty_command(hw);
+    const auto limits=vector16(hardware,"torque_limits");
+    const auto modes=hardware.at("motor_modes").get<std::vector<int>>();
+    const auto& desired=target.motor_command;
+    for (size_t j=0;j<16;++j) {
+        const double q_des=desired.q.at(j);
+        const double dq_des=desired.dq.at(j);
+        const double kp=desired.kp.at(j);
+        const double kd=desired.kd.at(j);
+        const double tau_ff=desired.tau.at(j);
+        require(std::isfinite(q_des) && std::isfinite(dq_des) && std::isfinite(kp) &&
+                std::isfinite(kd) && std::isfinite(tau_ff),"Non-finite PD command target");
+        require(kp>=0.0 && kd>=0.0,"Negative PD gain");
+        const double torque=tau_ff+kp*(q_des-state.motor_state.q.at(j))
+                            +kd*(dq_des-state.motor_state.dq.at(j));
+        require(std::isfinite(torque),"Non-finite estimated torque");
+        auto& motor=command.motor_cmd()[hw.indices[j]];
+        motor.mode()=modes[j];
+        motor.q()=kp>0.0 ? static_cast<float>(hw.signs[j]*q_des+hw.offsets[j]) : 0.0f;
+        motor.dq()=static_cast<float>(hw.signs[j]*dq_des);
+        motor.kp()=static_cast<float>(kp);
+        motor.kd()=static_cast<float>(kd);
+        motor.tau()=static_cast<float>(hw.signs[j]*std::clamp(tau_ff,-limits[j],limits[j]));
+        if (estimated) (*estimated)[j]=std::clamp(torque,-limits[j],limits[j]);
+    }
+    finish_crc(command);
+    return command;
+}
 inline LowCmd make_torque_command(const Mapping& hw,const Json& hardware,
                                  const RobotState<float>& state,const RobotCommand<float>& target,
                                  Vec16* applied=nullptr) {

@@ -18,6 +18,62 @@ from deploy.common.runtime import (ROOT, DEFAULT_CONFIG, load_config, validate_h
                                    PolicyRuntime, pd_torque, remote_velocity_command)
 
 
+def pack_motor_commands(motor_cmds, cfg, hw, q, dq, q_des, dq_des, torque_limits, *,
+                        active, control_mode="pd"):
+    """Populate motor_cmds in motor-side PD mode (q/dq/kp/kd, tau=0) or host-side tau mode."""
+    indices = hw["motor_indices"]
+    signs = np.asarray(hw["motor_signs"], dtype=float)
+    offsets = np.asarray(hw["position_offsets"], dtype=float)
+    modes = hw["motor_modes"]
+
+    if not active:
+        for j, i in enumerate(indices):
+            cmd = motor_cmds[i]
+            cmd.mode = modes[j]
+            cmd.q = 0.0
+            cmd.dq = 0.0
+            cmd.kp = 0.0
+            cmd.kd = 0.0
+            cmd.tau = 0.0
+        return
+
+    if control_mode == "pd":
+        q_des_arr = np.asarray(q_des, dtype=float)
+        dq_des_arr = np.asarray(dq_des, dtype=float)
+        if not np.isfinite(q_des_arr).all() or not np.isfinite(dq_des_arr).all():
+            raise ValueError("Non-finite motor target")
+        wheel_set = set(cfg["wheel_indices"])
+        rl_kp = np.asarray(cfg["rl_kp"], dtype=float)
+        rl_kd = np.asarray(cfg["rl_kd"], dtype=float)
+        for j, i in enumerate(indices):
+            cmd = motor_cmds[i]
+            cmd.mode = modes[j]
+            cmd.tau = 0.0
+            cmd.kp = float(rl_kp[j])
+            cmd.kd = float(rl_kd[j])
+            if j in wheel_set:
+                cmd.q = 0.0
+                cmd.dq = float(signs[j] * dq_des_arr[j])
+            else:
+                cmd.q = float(signs[j] * q_des_arr[j] + offsets[j])
+                cmd.dq = float(signs[j] * dq_des_arr[j])
+        return
+
+    if control_mode == "tau":
+        torque = np.clip(pd_torque(cfg, q, dq, q_des, dq_des), -torque_limits, torque_limits)
+        for j, i in enumerate(indices):
+            cmd = motor_cmds[i]
+            cmd.mode = modes[j]
+            cmd.q = 0.0
+            cmd.dq = 0.0
+            cmd.kp = 0.0
+            cmd.kd = 0.0
+            cmd.tau = float(signs[j] * torque[j])
+        return
+
+    raise ValueError(f"Unsupported control_mode: {control_mode}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--policy", type=Path, required=True)
@@ -26,6 +82,8 @@ def main():
     parser.add_argument("--interface", required=True)
     parser.add_argument("--seconds", type=float, default=10)
     parser.add_argument("--execute", action="store_true", help="Publish only after verified hardware setup")
+    parser.add_argument("--control-mode", choices=("pd", "tau"), default="pd",
+                        help="Motor-side PD (q/dq/kp/kd, tau=0, default) or host-side clipped torque (tau, kp=kd=0)")
     parser.add_argument("--command-source", choices=("zero", "remote"), default="zero",
                         help="Zero velocity or bounded robot remote-controller velocity")
     parser.add_argument("--sim-bridge", action="store_true",
@@ -129,7 +187,7 @@ def main():
                       "skipping MotionSwitcherClient for local MuJoCo bridge.", flush=True)
             publisher = ChannelPublisher(hw["command_topic"], LowCmd_)
             publisher.Init()
-        print("EXECUTE: press Start to interpolate posture, A to enable policy, Select to stop."
+        print(f"EXECUTE ({args.control_mode.upper()}): press Start to interpolate posture, A to enable policy, Select to stop."
               if args.execute else "SHADOW: reading states and inferring; no command publisher.", flush=True)
         started = deadline = time.monotonic()
         enabled_time = None
@@ -180,18 +238,23 @@ def main():
                 next_policy = now + cfg["control_dt"]
             if publisher is not None:
                 if enabled_time is None:
-                    torque = np.zeros(16)
+                    pack_motor_commands(
+                        command.motor_cmd, cfg, hw, q, dq, q_des, dq_des, torque_limits,
+                        active=False, control_mode=args.control_mode,
+                    )
                 elif not policy_enabled:
-                    ratio = min(1.0, (now - enabled_time)/hw["settle_seconds"])
+                    ratio = min(1.0, (now - enabled_time) / hw["settle_seconds"])
                     target = initial_q.copy()
                     target[:12] += ratio * (np.asarray(cfg["default_dof_pos"])[:12] - initial_q[:12])
-                    torque = pd_torque(cfg, q, dq, target, np.zeros(16))
+                    pack_motor_commands(
+                        command.motor_cmd, cfg, hw, q, dq, target, np.zeros(16), torque_limits,
+                        active=True, control_mode=args.control_mode,
+                    )
                 else:
-                    torque = pd_torque(cfg, q, dq, q_des, dq_des)
-                torque = np.clip(torque, -torque_limits, torque_limits)
-                for j, i in enumerate(indices):
-                    command.motor_cmd[i].mode = hw["motor_modes"][j]
-                    command.motor_cmd[i].tau = float(signs[j]*torque[j])
+                    pack_motor_commands(
+                        command.motor_cmd, cfg, hw, q, dq, q_des, dq_des, torque_limits,
+                        active=True, control_mode=args.control_mode,
+                    )
                 send()
             deadline += cfg["dt"]
             if time.monotonic() - deadline > hw["state_timeout"]:
@@ -203,6 +266,7 @@ def main():
             try:
                 for j, i in enumerate(indices):
                     command.motor_cmd[i].mode = hw["motor_modes"][j]
+                    command.motor_cmd[i].q = 0.0
                     command.motor_cmd[i].tau = 0.0
                     command.motor_cmd[i].kp = 0.0
                     command.motor_cmd[i].kd = hw["damping_kd"][j]
@@ -213,6 +277,7 @@ def main():
         subscriber.Close()
     print("[SUMMARY] " + json.dumps({
         "execute": args.execute,
+        "control_mode": args.control_mode,
         "sim_bridge": args.sim_bridge,
         "domain_id": domain_id,
         "interface": args.interface,

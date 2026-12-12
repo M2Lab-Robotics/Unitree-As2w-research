@@ -2,7 +2,7 @@
 
 AS2W 轮足机器人的 Isaac Lab 强化学习训练、ONNX 导出、MuJoCo 验证与 Python 实机部署项目。源码和机器人资源均在仓库内，不依赖相邻参考仓库或 Git 子模块。
 
-已完成单卡平地训练、双卡同步 PPO、ONNX 导出与平地 Sim2Sim 验收，记录见 [单卡与 Sim2Sim](docs/experiments/2026-12-03-flat-dr-sustained.md)、[双卡训练](docs/experiments/2026-12-08-dual-gpu-ppo.md)。复杂地形和实机闭环尚未验收。
+已完成单卡平地训练、双卡同步 PPO、ONNX 导出、平地 Sim2Sim 与 C++ 电机内环 PD 平地 Sim2Real 全向行走验收，记录见 [单卡与 Sim2Sim](docs/experiments/2026-12-03-flat-dr-sustained.md)、[双卡训练](docs/experiments/2026-12-08-dual-gpu-ppo.md)、[平地 Sim2Real](docs/experiments/2026-12-12-sim2real-motor-pd.md)。复杂地形与机载脱线部署尚待验收。
 
 ## 本地仿真
 

@@ -66,6 +66,65 @@ int main(int argc,char** argv) {
         bool rejected=false;
         try { make_torque_command(mapping,hw,rl.robot_state,target); } catch (const std::exception&) { rejected=true; }
         require(rejected,"Non-finite torque target was accepted");
+
+        // Test make_pd_command with non-trivial indices, mixed signs, and non-zero offsets.
+        Json pd_hw=hw;
+        pd_hw["motor_indices"]={34,2,19,0,5,6,7,8,9,10,11,12,20,21,22,23};
+        pd_hw["motor_signs"]={1,-1,1,-1,1,-1,1,-1,1,-1,1,-1,1,-1,1,-1};
+        std::vector<double> pd_offsets(16,0.0);
+        for (size_t i=0;i<16;++i) pd_offsets[i]=0.1*(double(i)-7.0);
+        pd_hw["position_offsets"]=pd_offsets;
+        Mapping pd_map(pd_hw);
+        RobotState<float> pd_state;
+        pd_state.motor_state.resize(16);
+        RobotCommand<float> pd_target;
+        pd_target.motor_command.resize(16);
+        const auto cfg_kp=vector16(policy.config(),"rl_kp");
+        const auto cfg_kd=vector16(policy.config(),"rl_kd");
+        for (size_t j=0;j<16;++j) {
+            pd_state.motor_state.q[j]=-0.3f+0.05f*float(j);
+            pd_state.motor_state.dq[j]=-1.5f+0.2f*float(j);
+            pd_target.motor_command.q[j]=0.2f-0.03f*float(j);
+            pd_target.motor_command.dq[j]=1.2f-0.15f*float(j);
+            pd_target.motor_command.kp[j]=float(cfg_kp[j]);
+            pd_target.motor_command.kd[j]=float(cfg_kd[j]);
+            pd_target.motor_command.tau[j]=0.0f;
+        }
+        Vec16 pd_est{};
+        auto pd_cmd=make_pd_command(pd_map,pd_hw,pd_state,pd_target,&pd_est);
+        for (size_t j=0;j<16;++j) {
+            const auto& m=pd_cmd.motor_cmd()[pd_map.indices[j]];
+            require(m.mode()==1 && m.tau()==0.0f,"PD command mode or feedforward mismatch");
+            require(std::abs(m.kp()-cfg_kp[j])<1e-5 && std::abs(m.kd()-cfg_kd[j])<1e-5,"PD command gains mismatch");
+            if (cfg_kp[j]==0.0) {
+                require(m.q()==0.0f,"Wheel motor PD q must be 0");
+            } else {
+                const double expected_q_hw=pd_map.signs[j]*pd_target.motor_command.q[j]+pd_map.offsets[j];
+                require(std::abs(m.q()-expected_q_hw)<1e-5,"Leg motor PD mapped q mismatch");
+            }
+            const double expected_dq_hw=pd_map.signs[j]*pd_target.motor_command.dq[j];
+            require(std::abs(m.dq()-expected_dq_hw)<1e-5,"Motor PD mapped dq mismatch");
+            const double q_hw=pd_map.signs[j]*pd_state.motor_state.q[j]+pd_map.offsets[j];
+            const double dq_hw=pd_map.signs[j]*pd_state.motor_state.dq[j];
+            const double tau_from_motor=pd_map.signs[j]*(m.tau()+m.kp()*(m.q()-q_hw)+m.kd()*(m.dq()-dq_hw));
+            const double expected_tau=cfg_kp[j]*(pd_target.motor_command.q[j]-pd_state.motor_state.q[j])
+                                      +cfg_kd[j]*(pd_target.motor_command.dq[j]-pd_state.motor_state.dq[j]);
+            require(std::abs(tau_from_motor-expected_tau)<1e-4,"Motor-side PD equivalence check failed");
+        }
+        for (size_t i=0;i<35;++i) if (std::find(pd_map.indices.begin(),pd_map.indices.end(),int(i))==pd_map.indices.end()) {
+            const auto& motor=pd_cmd.motor_cmd()[i];
+            require(motor.mode()==0 && motor.kp()==0 && motor.kd()==0 && motor.tau()==0,"Unmapped motor was enabled in PD mode");
+        }
+        auto bad_pd_target=pd_target;
+        bad_pd_target.motor_command.q[0]=std::numeric_limits<float>::quiet_NaN();
+        bool pd_nan_rejected=false;
+        try { make_pd_command(pd_map,pd_hw,pd_state,bad_pd_target); } catch (const std::exception&) { pd_nan_rejected=true; }
+        require(pd_nan_rejected,"Non-finite PD target was accepted");
+        auto neg_kp_target=pd_target;
+        neg_kp_target.motor_command.kp[0]=-1.0f;
+        bool pd_neg_rejected=false;
+        try { make_pd_command(pd_map,pd_hw,pd_state,neg_kp_target); } catch (const std::exception&) { pd_neg_rejected=true; }
+        require(pd_neg_rejected,"Negative PD gain was accepted");
         const auto stop=make_damping_command(mapping,hw);
         for (size_t i=0;i<16;++i) {
             const auto& motor=stop.motor_cmd()[mapping.indices[i]];
