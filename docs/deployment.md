@@ -12,7 +12,7 @@ uv run --locked python deploy/sim_to_sim.py --policy exports/as2w/policy.onnx --
 uv run --locked python deploy/sim_to_sim.py --policy exports/as2w/policy.onnx --config exports/as2w/policy.yaml --headless --seconds 10 --command 0 0 0
 ```
 
-当前没有已训练策略，需要服务器导出后才能做真实策略验证。代码通过名称定位 MJCF 关节，每个物理步重新计算反馈力矩，使用 `qfrc_applied` 施加到相应关节，机身自由度不施加控制力。没有伪装成原厂服务或发送 DDS 命令。
+已有训练与导出产物见 [平地训练记录](experiments/2026-12-03-flat-dr-sustained.md) 与 Release `as2w-flat-dr-v1`（运行前需将同次导出的三件套放到 `exports/as2w/`）。代码通过名称定位 MJCF 关节，每个物理步重新计算反馈力矩，使用 `qfrc_applied` 施加到相应关节，机身自由度不施加控制力。没有伪装成原厂服务或发送 DDS 命令。
 
 可用 `--scene as2w_model/scene_terrain.xml` 切换地形，不修改策略配置或元数据；没有策略时用 `--passive` 做接触测试。初始碰撞形状重叠问题仍见 `docs/simulation.md`。合成 ONNX 测试验证的是接口、数值和接触链路，不能保证站立、速度跟踪或模型物理准确性。
 
@@ -100,7 +100,24 @@ bash deploy/setup_sdk.sh
 
 进入执行模式后：Start 开始腿部姿态插值，插值时间达到配置值后 A 启用策略，Select 结束。速度指令默认全零；显式指定 `--command-source remote` 后使用遥控器，左摇杆控制前后/横向、右摇杆控制转向。加入死区并限幅至训练指令范围（前后 ±1m/s、横向 ±0.5m/s、转向 ±π/4rad/s）；按键、摇杆方向和现场速度范围仍须实机核实。默认采用电机内环 PD 下发（`--control-mode pd`：向电机发送映射后的 `q/dq/kp/kd`，`tau=0`，与 AS2W 原厂 `rt/lowcmd` 一致）；亦可通过 `--control-mode tau` 切换为上位机限幅力矩模式（`kp=kd=0`）。停止时对已映射电机尝试发送配置中的阻尼指令。
 
-状态过期、模式变化、非有限输入、超时推理和严重周期超期会终止循环。退出阻尼是尽力发送，不是硬实时保证，也不能代替机器人端断流保护和现场停止手段。当前未做真实机器人测试，未验证执行周期、控制权查询接口或力矩模式是否符合本机交付固件。
+状态过期、模式变化、非有限输入、超时推理和严重周期超期会终止循环。退出阻尼是尽力发送，不是硬实时保证，也不能代替机器人端断流保护和现场停止手段。真实机器人底层验证、C++ 电机内环 PD 闭环以及遥控器一键切换原厂 `ai` 与自研 RL 运控的完整操作说明见 [AS2-W Sim2Real 部署与遥控切换指南](sim2real.md) 与 [平地 Sim2Real 实验记录](experiments/2026-12-12-sim2real-motor-pd.md)。
+
+## C++ 硬实时部署与遥控器切换运控
+
+课题组已补充 `deploy/cpp/` 硬实时部署链路（`as2w_shadow`、`as2w_control`、`as2w_sim_bridge`、`as2w_control_test`），默认采用经实机抓包验证的电机内环 PD 下发（`--control-mode pd`），彻底消除了 PC 侧纯力矩模式在静态保持中的电机异响，并支持 `--auto-enter` 与无限时长运行（`--seconds 0`）。
+
+配合常驻只读切换守护 `deploy/remote_switcher.py`，可直接在手柄上循环切换“原厂 `ai` 运控 ↔ 自研 RL 策略”（默认长按 `R1 + Start` 0.3 秒切入、`Select` 或 `L1 + X` 阻尼退出并恢复原厂 `ai`）：
+
+```bash
+.venv/bin/python deploy/remote_switcher.py \
+  --policy exports/as2w/policy.onnx \
+  --config exports/as2w/policy.yaml \
+  --hardware deploy/configs/hardware.local.yaml \
+  --interface enp131s0 \
+  --trace-dir /tmp/as2w_traces
+```
+
+详细编译步骤、五阶段安全实机流程、操作注意事项与故障排查请直接查阅 [AS2-W Sim2Real 部署与遥控切换指南](sim2real.md)。
 
 ## 本地测试
 

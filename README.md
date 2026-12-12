@@ -59,9 +59,9 @@ bash training/run_distributed.sh --num_envs 2048 --max_iterations 4000
 | `training/loco_rl/`、`training/loco_rl_distributed/` | 单卡 PPO 与已验收的双卡适配 |
 | `training/scripts/` | 训练、回放、导出、资源与算法检查 |
 | `as2w_model/` | 厂家原始 `as2w_real.urdf`、仿真 `as2w_sim.urdf`、MJCF 与网格 |
-| `deploy/` | 共用策略运行时、MuJoCo / SDK 仿真、实机入口与配置 |
+| `deploy/` | 共用策略运行时、MuJoCo / SDK 仿真、C++ 硬实时实机控制器、遥控切换守护与配置 |
 | `docs/experiments/` | 训练、仿真与硬件实验记录 |
 
-实机参数、SDK 安装、DDS 仿真与只读诊断见 [部署说明](docs/deployment.md)。实机入口默认影子推理，硬件参数须按交付资料核实。
+实机参数、SDK 安装、DDS 仿真与 Python 部署见 [部署说明](docs/deployment.md)；完整的 **C++ 编译、电机内环 PD 五阶段实机流程及遥控器切换原厂 AI/自研 RL 运控** 见 [Sim2Real 实机部署指南](docs/sim2real.md)。实机硬件参数须按交付资料与只读测量核实后写入本地 `hardware.local.yaml`。
 
 模型依据见 [模型记录](docs/model.md)，源码来源与许可证见 [框架说明](docs/framework.md)、[逐文件记录](docs/imported-files.json) 和 `licenses/`。
