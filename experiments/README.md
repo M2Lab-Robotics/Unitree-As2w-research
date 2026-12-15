@@ -64,7 +64,7 @@ python as2w.py --dry-run train --exp v1_low_lr
 | 要改的内容 | 入口 |
 |---|---|
 | 任务名和对应的环境类 | [任务注册](../training/as2w_tasks/config/as2w/__init__.py) |
-| 速度指令、奖励、地形、域随机化 | [环境配置](../training/as2w_tasks/config/as2w/locomotion_env_cfg.py) |
+| 速度指令、奖励、地形、域随机化 | [训练配置文件索引](../docs/training.md#改训练时从哪里入手) |
 | 单帧观测、关节顺序、动作缩放 | [部署参数](../deploy/configs/as2w.yaml) 和 [训练校验](../training/as2w_tasks/validation.py) |
 | 网络和导出 | [ActorCritic](../training/loco_rl/modules/actor_critic.py) 和 [导出器](../training/scripts/export_policy.py) |
 | MuJoCo 主循环、接触与键盘 | [仿真主循环](../simulation/runner.py) |

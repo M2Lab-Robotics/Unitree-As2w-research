@@ -9,19 +9,30 @@ import os
 import statistics
 import time
 import torch
+import torch.distributed as dist
 from collections import deque
 
 import loco_rl
 from loco_rl.algorithms import PPO
+from loco_rl.distributed import assert_synchronized, gather_training_metrics, validate_rollout_settings
 from loco_rl.env import VecEnv
-from loco_rl.modules import *
+from loco_rl.modules import ActorCritic, ActorCriticRecurrent, EmpiricalNormalization
 from loco_rl.utils import store_code_state
 
 
 class OnPolicyRunner:
     """On-policy runner for training and evaluation."""
 
-    def __init__(self, env: VecEnv, train_cfg: dict, log_dir: str | None = None, device="cpu"):
+    def __init__(
+        self, env: VecEnv, train_cfg: dict, log_dir: str | None = None, device="cpu", *,
+        distributed: bool = False,
+    ):
+        self.distributed = distributed
+        if distributed:
+            validate_rollout_settings(env.num_envs, train_cfg, log_dir)
+        self.rank = dist.get_rank() if distributed else 0
+        self.world_size = dist.get_world_size() if distributed else 1
+        self.logger_type = train_cfg.get("logger", "tensorboard").lower()
         self.cfg = train_cfg
         self.alg_cfg = train_cfg["algorithm"]
         self.policy_cfg = train_cfg["policy"]
@@ -30,17 +41,13 @@ class OnPolicyRunner:
 
         # resolve dimensions of observations
         obs, extras = self.env.get_observations()
-        # env_obs = self.env.get_observations()
-        # obs = env_obs["policy"]
-        # extras = {"observations": {k: v for k, v in env_obs.items() if k != "actor"}}
-
         num_obs = obs.shape[1]
-        if "critic" in extras["observations"]:
-            num_critic_obs = extras["observations"]["critic"].shape[1]
-        else:
-            num_critic_obs = num_obs
-        actor_critic_class = eval(self.policy_cfg.pop("class_name"))  # ActorCritic
-        actor_critic: ActorCritic | ActorCriticRecurrent | ActorCriticEncoder |ActorCriticRNNEncoder | ActorCriticPreEncoderRNNEncoder = actor_critic_class(
+        num_critic_obs = extras["observations"].get("critic", obs).shape[1]
+        policy_classes = {"ActorCritic": ActorCritic, "ActorCriticRecurrent": ActorCriticRecurrent}
+        policy_name = self.policy_cfg.pop("class_name")
+        if policy_name not in policy_classes:
+            raise ValueError(f"Unknown policy class {policy_name!r}. Available: {', '.join(policy_classes)}")
+        actor_critic = policy_classes[policy_name](
             num_obs, num_critic_obs, self.env.num_actions, **self.policy_cfg
         ).to(self.device)
 
@@ -63,8 +70,10 @@ class OnPolicyRunner:
             self.alg_cfg["symmetry_cfg"]["_env"] = env
 
         # init algorithm
-        alg_class = eval(self.alg_cfg.pop("class_name"))  # PPO
-        self.alg: PPO = alg_class(actor_critic, device=self.device, **self.alg_cfg)
+        algorithm_name = self.alg_cfg.pop("class_name")
+        if algorithm_name != "PPO":
+            raise ValueError(f"Unknown algorithm {algorithm_name!r}. Available: PPO")
+        self.alg = PPO(actor_critic, device=self.device, distributed=self.distributed, **self.alg_cfg)
 
         # store training configuration
         self.num_steps_per_env = self.cfg["num_steps_per_env"]
@@ -95,11 +104,8 @@ class OnPolicyRunner:
 
     def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False):  # noqa: C901
         # initialize writer
-        if self.log_dir is not None and self.writer is None:
+        if self.rank == 0 and self.log_dir is not None and self.writer is None:
             # Launch either Tensorboard or Neptune & Tensorboard summary writer(s), default: Tensorboard.
-            self.logger_type = self.cfg.get("logger", "tensorboard")
-            self.logger_type = self.logger_type.lower()
-
             if self.logger_type == "neptune":
                 from loco_rl.utils.neptune_utils import NeptuneSummaryWriter
 
@@ -125,9 +131,6 @@ class OnPolicyRunner:
 
         # start learning
         obs, extras = self.env.get_observations()
-        # env_obs = self.env.get_observations()
-        # obs = env_obs["policy"]
-        # extras = {"observations": {k: v for k, v in env_obs.items() if k != "actor"}}
         critic_obs = extras["observations"].get("critic", obs)
         obs, critic_obs = obs.to(self.device), critic_obs.to(self.device)
         self.train_mode()  # switch to train mode (for dropout for example)
@@ -156,9 +159,6 @@ class OnPolicyRunner:
                     actions = self.alg.act(obs, critic_obs)
                     # Step environment
                     obs, rewards, dones, infos = self.env.step(actions.to(self.env.device))
-                    # next_obs, rewards, dones, infos = self.env.step(actions.to(self.env.device))
-                    # obs = next_obs["policy"]
-                    # infos["observations"] = {k: v for k, v in next_obs.items()}
 
                     # Move to the agent device
                     obs, rewards, dones = obs.to(self.device), rewards.to(self.device), dones.to(self.device)
@@ -222,17 +222,17 @@ class OnPolicyRunner:
 
             # Logging info and save checkpoint
             if self.log_dir is not None:
-                # Log information
-                self.log(locals())
-                # Save model
-                if it % self.save_interval == 0:
-                    self.save(os.path.join(self.log_dir, f"model_{it}.pt"))
+                metrics = gather_training_metrics(locals()) if self.distributed else locals()
+                if self.rank == 0:
+                    self.log(metrics)
+                    if it % self.save_interval == 0:
+                        self.save(os.path.join(self.log_dir, f"model_{it}.pt"))
 
             # Clear episode infos
             ep_infos.clear()
 
             # Save code state
-            if it == start_iter:
+            if self.rank == 0 and self.log_dir is not None and it == start_iter:
                 # obtain all the diff files
                 git_file_paths = store_code_state(self.log_dir, self.git_status_repos)
                 # if possible store them to wandb
@@ -240,12 +240,18 @@ class OnPolicyRunner:
                     for path in git_file_paths:
                         self.writer.save_file(path)
 
-        # Save the final model after training
-        if self.log_dir is not None:
+        if self.distributed:
+            assert_synchronized(self.alg.actor_critic)
+        if self.rank == 0 and self.log_dir is not None:
             self.save(os.path.join(self.log_dir, f"model_{self.current_learning_iteration}.pt"))
+        if self.distributed:
+            if self.writer is not None:
+                self.writer.flush()
+            dist.barrier()
 
     def log(self, locs: dict, width: int = 80, pad: int = 35):
-        self.tot_timesteps += self.num_steps_per_env * self.env.num_envs
+        steps_this_iteration = self.num_steps_per_env * self.env.num_envs * self.world_size
+        self.tot_timesteps += steps_this_iteration
         self.tot_time += locs["collection_time"] + locs["learn_time"]
         iteration_time = locs["collection_time"] + locs["learn_time"]
 
@@ -272,7 +278,7 @@ class OnPolicyRunner:
                     self.writer.add_scalar("Episode/" + key, value, locs["it"])
                     ep_string += f"""{f'Mean episode {key}:':>{pad}} {value:.4f}\n"""
         mean_std = self.alg.actor_critic.action_std.mean()
-        fps = int(self.num_steps_per_env * self.env.num_envs / (locs["collection_time"] + locs["learn_time"]))
+        fps = int(steps_this_iteration / iteration_time)
 
         # -- Losses
         self.writer.add_scalar("Loss/value_function", locs["mean_value_loss"], locs["it"])
@@ -375,6 +381,8 @@ class OnPolicyRunner:
         print(log_string)
 
     def save(self, path: str, infos=None):
+        if self.rank != 0:
+            return
         # -- Save PPO model
         saved_dict = {
             "model_state_dict": self.alg.actor_critic.state_dict(),
@@ -382,6 +390,12 @@ class OnPolicyRunner:
             "iter": self.current_learning_iteration,
             "infos": infos,
         }
+        if self.distributed:
+            saved_dict["distributed"] = {
+                "world_size": self.world_size,
+                "num_envs_per_rank": self.env.num_envs,
+                "total_timesteps": self.tot_timesteps,
+            }
         # -- Save RND model if used
         if self.alg.rnd:
             saved_dict["rnd_state_dict"] = self.alg.rnd.state_dict()
@@ -397,7 +411,7 @@ class OnPolicyRunner:
             self.writer.save_model(path, self.current_learning_iteration)
 
     def load(self, path: str, load_optimizer: bool = True, pretrained: bool = False):
-        loaded_dict = torch.load(path, weights_only=False)
+        loaded_dict = torch.load(path, map_location=self.device if self.distributed else None, weights_only=False)
         # print("model_state_dict", loaded_dict["model_state_dict"].keys())
         # -- Load PPO model
         if not pretrained:
@@ -427,6 +441,12 @@ class OnPolicyRunner:
             self.alg.actor_critic.reset_init_std()
         else:
             self.current_learning_iteration = loaded_dict["iter"]
+            if self.distributed:
+                self.current_learning_iteration += 1
+                self.alg.learning_rate = self.alg.optimizer.param_groups[0]["lr"]
+                self.tot_timesteps = loaded_dict.get("distributed", {}).get("total_timesteps", 0)
+        if self.distributed:
+            assert_synchronized(self.alg.actor_critic)
         return loaded_dict["infos"]
 
     def get_inference_policy(self, device=None):

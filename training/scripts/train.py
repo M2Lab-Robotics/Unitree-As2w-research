@@ -20,7 +20,7 @@ import cli_args
 
 # add argparse arguments
 parser = argparse.ArgumentParser(description="Train an RL agent with RSL-RL.")
-parser.add_argument("--distributed", action="store_true", help="Synchronous loco_rl_distributed PPO via torchrun; num_envs is per GPU.")
+parser.add_argument("--distributed", action="store_true", help="Synchronous multi-GPU PPO via torchrun; num_envs is per GPU.")
 parser.add_argument("--video", action="store_true", default=False, help="Record videos during training.")
 parser.add_argument("--video_length", type=int, default=200, help="Length of the recorded video (in steps).")
 parser.add_argument("--video_interval", type=int, default=2000, help="Interval between video recordings (in steps).")
@@ -104,7 +104,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
 
     rank, world_size = 0, 1
     if args_cli.distributed:
-        from loco_rl_distributed.distributed import initialize
+        from loco_rl.distributed import initialize
         rank, world_size, device = initialize()
         env_cfg.sim.device = agent_cfg.device = device
         agent_cfg.seed += rank
@@ -157,12 +157,11 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     from deploy.common.config import load_config
     validate_environment(env, load_config())
 
-    if args_cli.distributed:
-        from loco_rl_distributed.runners import OnPolicyRunner
-    else:
-        from loco_rl.runners import OnPolicyRunner
-    runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
-
+    from loco_rl.runners import OnPolicyRunner
+    runner = OnPolicyRunner(
+        env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device,
+        distributed=args_cli.distributed,
+    )
 
     # Snapshot the exact deployment contract beside checkpoints.
     if rank == 0:

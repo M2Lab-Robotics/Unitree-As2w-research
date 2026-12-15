@@ -20,10 +20,10 @@ import torch
 import torch.distributed as dist
 import yaml
 from deploy.common.config import load_config
-from loco_rl_distributed.distributed import (
+from loco_rl.distributed import (
     average_gradients, broadcast_module, global_standardize, assert_synchronized,
 )
-from loco_rl_distributed.runners import OnPolicyRunner
+from loco_rl.runners import OnPolicyRunner
 
 
 class TensorEnv:
@@ -115,7 +115,9 @@ def main():
             "logger": "tensorboard",
         }
         output = args.output.resolve()
-        runner = OnPolicyRunner(TensorEnv(device, rank), copy.deepcopy(runner_cfg), str(output), device)
+        runner = OnPolicyRunner(
+            TensorEnv(device, rank), copy.deepcopy(runner_cfg), str(output), device, distributed=True,
+        )
         before = [p.detach().clone() for p in runner.alg.actor_critic.parameters()]
         # Deliberately different old distributions force local KL decisions to
         # disagree if the adaptive scheduler forgets the cross-worker reduction.
@@ -142,7 +144,9 @@ def main():
             event_log = EventAccumulator(str(output)).Reload()
             assert {"rank_0/metric", "rank_1/metric"}.issubset(event_log.Tags()["scalars"])
         dist.barrier()
-        resumed = OnPolicyRunner(TensorEnv(device, rank), copy.deepcopy(runner_cfg), str(output / "resume"), device)
+        resumed = OnPolicyRunner(
+            TensorEnv(device, rank), copy.deepcopy(runner_cfg), str(output / "resume"), device, distributed=True,
+        )
         resumed.load(str(output / "model_1.pt"))
         assert resumed.current_learning_iteration == 2
         assert resumed.alg.learning_rate == runner.alg.learning_rate

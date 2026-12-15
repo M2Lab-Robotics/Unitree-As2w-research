@@ -2,7 +2,24 @@
 
 日常训练建议从 [实验配置与统一入口](../experiments/README.md) 开始。下文列出底层脚本，适用于旧实验、恢复训练和独立调试。
 
-所有命令从仓库根目录执行。训练代码使用本仓库的 `as2w_tasks`、`loco_rl` 和 `loco_rl_distributed`。
+所有命令从仓库根目录执行。
+
+## 改训练时从哪里入手
+
+| 要改什么 | 文件 |
+|---|---|
+| 组装平地任务、设定物理步长、配置回放 | [locomotion_env_cfg.py](../training/as2w_tasks/config/as2w/locomotion_env_cfg.py) |
+| 地形、机器人和传感器 | [scene_cfg.py](../training/as2w_tasks/config/as2w/scene_cfg.py) |
+| 观测顺序与噪声 | [observations_cfg.py](../training/as2w_tasks/config/as2w/observations_cfg.py) |
+| 腿位置与轮速度的动作映射 | [actions_cfg.py](../training/as2w_tasks/config/as2w/actions_cfg.py) |
+| 奖励项与权重 | [rewards_cfg.py](../training/as2w_tasks/config/as2w/rewards_cfg.py) |
+| 域随机化、复位与推扰 | [randomization_cfg.py](../training/as2w_tasks/config/as2w/randomization_cfg.py) |
+| 速度指令与课程 | [commands_cfg.py](../training/as2w_tasks/config/as2w/commands_cfg.py)、[curriculum_cfg.py](../training/as2w_tasks/config/as2w/curriculum_cfg.py) |
+| 提前结束回合的条件 | [terminations_cfg.py](../training/as2w_tasks/config/as2w/terminations_cfg.py) |
+| 网络结构与 PPO 默认参数 | [actor_critic.py](../training/loco_rl/modules/actor_critic.py)、[rsl_rl_ppo_cfg.py](../training/as2w_tasks/config/as2w/agents/rsl_rl_ppo_cfg.py) |
+| rollout、PPO 更新与跨进程同步 | [on_policy_runner.py](../training/loco_rl/runners/on_policy_runner.py)、[ppo.py](../training/loco_rl/algorithms/ppo.py)、[distributed.py](../training/loco_rl/distributed.py) |
+
+`training/as2w_tasks/mdp/` 放的是奖励、观测等函数的实现，`training/as2w_tasks/config/as2w/` 决定任务启用哪些函数以及传什么参数。
 
 ## 环境
 
@@ -80,7 +97,7 @@ bash training/run_distributed.sh --num_envs 2048 --max_iterations 1000 \
 - 16 维输出：12 个腿位置偏移、4 个轮速。原始动作先滤波，再缩放并限幅。
 - 策略周期 20 ms；训练物理步 5 ms × 4，MuJoCo 物理步 2 ms × 10。
 
-训练与回放会检查引擎解析出的维度、关节/观测顺序、默认姿态和周期。修改观测、动作或滤波定义后需重新训练与导出。平地域随机化和奖励的实际参数以 `training/as2w_tasks/config/as2w/locomotion_env_cfg.py` 为准，已有训练结果见 [平地记录](experiments/2026-12-03-flat-dr-sustained.md)。
+训练与回放会检查引擎解析出的维度、关节/观测顺序、默认姿态和周期。修改观测、动作或滤波定义后需重新训练与导出。平地实验结果见 [平地记录](experiments/2026-12-03-flat-dr-sustained.md)。
 
 ## 算法检查（无需 Isaac 引擎）
 

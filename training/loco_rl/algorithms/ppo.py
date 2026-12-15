@@ -6,10 +6,12 @@
 from __future__ import annotations
 
 import torch
+import torch.distributed as dist
 import torch.nn as nn
 import torch.optim as optim
 import warnings
 
+from loco_rl.distributed import average_gradients, broadcast_module, global_standardize, require_initialized
 from loco_rl.modules import ActorCritic
 from loco_rl.modules.rnd import RandomNetworkDistillation
 from loco_rl.storage import RolloutStorage
@@ -49,7 +51,14 @@ class PPO:
         symmetry_cfg: dict | None = None,
         clip_value_min: float | None = -5.0,
         clip_value_max: float | None = 10.0,
+        *,
+        distributed: bool = False,
     ):
+        self.distributed = distributed
+        if distributed:
+            require_initialized()
+            if actor_critic.is_recurrent or rnd_cfg is not None or symmetry_cfg is not None:
+                raise ValueError("Distributed AS2W PPO supports feedforward policies without RND/symmetry")
         self.device = device
 
         self.desired_kl = desired_kl
@@ -92,6 +101,8 @@ class PPO:
         # PPO components
         self.actor_critic = actor_critic
         self.actor_critic.to(self.device)
+        if self.distributed:
+            broadcast_module(self.actor_critic)
         # Create optimizer
         self.optimizer = optim.Adam(self.actor_critic.parameters(), lr=learning_rate)
         # Create rollout storage
@@ -181,9 +192,12 @@ class PPO:
     def compute_returns(self, last_critic_obs):
         # compute value for the last step
         last_values = self.actor_critic.evaluate(last_critic_obs).detach()
+        normalize_rollout = not self.normalize_advantage_per_mini_batch
         self.storage.compute_returns(
-            last_values, self.gamma, self.lam, normalize_advantage=not self.normalize_advantage_per_mini_batch
+            last_values, self.gamma, self.lam, normalize_advantage=normalize_rollout and not self.distributed
         )
+        if self.distributed and normalize_rollout:
+            self.storage.advantages.copy_(global_standardize(self.storage.advantages))
 
     def update(self):  # noqa: C901
         mean_value_loss = 0
@@ -232,7 +246,10 @@ class PPO:
             # check if we should normalize advantages per mini batch
             if self.normalize_advantage_per_mini_batch:
                 with torch.no_grad():
-                    advantages_batch = (advantages_batch - advantages_batch.mean()) / (advantages_batch.std() + 1e-8)
+                    if self.distributed:
+                        advantages_batch = global_standardize(advantages_batch)
+                    else:
+                        advantages_batch = (advantages_batch - advantages_batch.mean()) / (advantages_batch.std() + 1e-8)
 
             # Perform symmetric augmentation
             if self.symmetry and self.symmetry["use_data_augmentation"]:
@@ -273,7 +290,7 @@ class PPO:
 
             # KL
             if self.desired_kl is not None and self.schedule == "adaptive":
-                with torch.inference_mode():
+                with torch.no_grad():
                     kl = torch.sum(
                         torch.log(sigma_batch / old_sigma_batch + 1.0e-5)
                         + (torch.square(old_sigma_batch) + torch.square(old_mu_batch - mu_batch))
@@ -282,6 +299,9 @@ class PPO:
                         axis=-1,
                     )
                     kl_mean = torch.mean(kl)
+                    if self.distributed:
+                        dist.all_reduce(kl_mean)
+                        kl_mean /= dist.get_world_size()
 
                     if kl_mean > self.desired_kl * 2.0:
                         self.learning_rate = max(1e-5, self.learning_rate / 1.5)
@@ -388,6 +408,8 @@ class PPO:
             # -- For PPO
             self.optimizer.zero_grad()
             loss.backward()
+            if self.distributed:
+                average_gradients(self.actor_critic)
             nn.utils.clip_grad_norm_(self.actor_critic.parameters(), self.max_grad_norm)
             self.optimizer.step()
             # -- For RND

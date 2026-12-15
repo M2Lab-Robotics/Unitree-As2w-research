@@ -62,7 +62,7 @@ python as2w.py list
 | `logs/rsl_rl/` | 每次训练的检查点和参数快照 |
 | `policies/`、`exports/` | 新实验导出的策略、已有及外部策略 |
 | `training/as2w_tasks/` | AS2W 资产、平地任务、观测、动作与奖励 |
-| `training/loco_rl/`、`training/loco_rl_distributed/` | 单卡 PPO 与已验收的双卡适配 |
+| `training/loco_rl/` | 单卡和双卡共用的 PPO、Runner、网络与存储 |
 | `training/scripts/` | 训练、回放、导出、资源与算法检查 |
 | `as2w_model/` | 厂家原始 `as2w_real.urdf`、仿真 `as2w_sim.urdf`、MJCF 与网格 |
 | `deploy/` | C++ 实机控制器、遥控切换守护、共用配置与 Python 参考实现，见 [部署目录](deploy/README.md) |

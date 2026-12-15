@@ -25,7 +25,7 @@
 ## 明确的适配
 
 - 将 LocoWheeledLegged 的任务包改为本地 `as2w_tasks`，保留 `loco_rl` 算法实现与文件原有版权声明。
-- 在 `training/loco_rl_distributed/` 中适配原 PPO/runner，实现双卡同步更新，复用 `loco_rl` 的网络、存储与工具；原单卡源码保持独立，沿用原文件版权声明。
+- 单卡与双卡使用 `training/loco_rl/` 中同一个 Runner 和 PPO。双卡启动时启用跨进程统计、梯度同步和日志汇总，实现位于 `training/loco_rl/distributed.py`。
 - Go2W 模型引用改为厂家 AS2W URDF，关节名去除 `_joint` 后缀，机身名改为 `base_link`。
 - 基线采用 57 维无历史观测、16 维动作；没有直接沿用 LocoWheeledLegged 的多帧观测。其旧检查点不能直接用于此基线。
 - 采用平地任务与 TensorBoard 日志；当前域随机化和执行器延迟范围以 `docs/training.md` 和任务配置为准。
