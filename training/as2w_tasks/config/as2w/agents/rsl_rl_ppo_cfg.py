@@ -1,4 +1,4 @@
-from deploy.common.runtime import load_config
+from deploy.common.config import load_config
 CONFIG = load_config()
 from isaaclab.utils import configclass
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlPpoActorCriticCfg, RslRlPpoAlgorithmCfg

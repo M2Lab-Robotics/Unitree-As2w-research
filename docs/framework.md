@@ -1,6 +1,14 @@
 # 源码集成与模块职责
 
-## 实际文件放入本仓库
+## 从一次实验读懂代码
+
+1. [as2w.py](../as2w.py) 读取 [实验配置](../experiments/README.md)，把参数传给单卡或双卡训练脚本。
+2. [train.py](../training/scripts/train.py) 创建 Isaac Lab 环境、选择 PPO runner，按实验名保存运行记录和配置快照。
+3. [export_policy.py](../training/scripts/export_policy.py) 使用训练网络定义和本次快照，生成同一目录下的 ONNX、YAML、JSON。
+4. [MuJoCo 主循环](../simulation/runner.py) 负责场景、物理步和键盘。策略提供 `step` 生成关节目标，`reset` 清空策略状态。单帧和外部 HIMLoco 各用自己的推理入口。
+5. [实机入口](../deploy/README.md) 独立启动，C++ 读取经过校验的 AS2W 单帧策略。
+
+## 源码来源
 
 本项目已撤销先前的 Git 子模块方案，改为选择需要的源码直接复制并适配。运行不需要相邻的三个上游仓库。
 
@@ -10,7 +18,7 @@
 | robot_lab `26acb22` | 轮关节位置屏蔽函数，以及腿位置/轮速度分组方式 | `training/as2w_tasks/mdp/robot_lab_observations.py`；资产与动作配置中应用腿轮分组 |
 | rl_sar `376d42c` | robot_lab 部署配置结构、观测项顺序、关节映射与动作尺度表达方式 | `deploy/configs/as2w.yaml`，运行时实际读取 |
 
-新增的 `deploy/common/runtime.py`、两个部署入口及导出入口负责将所选模块接起来，并针对 AS2W 适配。rl_sar 当前的 C++ 控制器没有复制进 Python 运行链路，也没有声称它提供了本项目的 Python MuJoCo 后端。
+`deploy/common/config.py` 统一训练和部署的配置校验；`deploy/common/runtime.py` 负责 Python 策略推理。MuJoCo 入口位于 `simulation/`，Python SDK 参考部署位于 `deploy/python/`，导出入口位于 `training/scripts/`。rl_sar 当前的 C++ 控制器没有复制进 Python 运行链路，也没有声称它提供了本项目的 Python MuJoCo 后端。
 
 逐个复制文件的上游路径、源文件 SHA256 与集成后的 SHA256 记录在 `docs/imported-files.json`；准确提交记录在 `references.lock.json`。
 

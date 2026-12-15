@@ -3,7 +3,7 @@
 Default is shadow inference (no command publisher). --execute additionally needs
 verified AS2W hardware parameters and a released manufacturer controller.
 Use --sim-bridge (locked to loopback + non-zero DDS domain + sim_only hardware config)
-to test the exact same DDS communication and state machine against deploy/sdk_sim_bridge.py.
+to test the exact same DDS communication and state machine against simulation/sdk_sim_bridge.py.
 """
 import argparse
 import json
@@ -11,11 +11,11 @@ from pathlib import Path
 import sys
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import numpy as np
 import yaml
-from deploy.common.runtime import (ROOT, DEFAULT_CONFIG, load_config, validate_hardware,
-                                   PolicyRuntime, pd_torque, remote_velocity_command)
+from deploy.common.config import ROOT, DEFAULT_CONFIG, load_config, validate_hardware
+from deploy.common.runtime import PolicyRuntime, pd_torque, remote_velocity_command
 
 
 def pack_motor_commands(motor_cmds, cfg, hw, q, dq, q_des, dq_des, torque_limits, *,
@@ -168,7 +168,7 @@ def main():
                 if args.sim_bridge:
                     raise TimeoutError(
                         f"No AS2W state received on domain {domain_id} ({args.interface}); "
-                        "start deploy/sdk_sim_bridge.py in another terminal first"
+                        "start simulation/sdk_sim_bridge.py in another terminal first"
                     )
                 raise TimeoutError("No AS2W state received")
             time.sleep(0.01)

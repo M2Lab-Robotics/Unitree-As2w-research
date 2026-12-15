@@ -15,9 +15,9 @@
 | C++ 底层指令适配器 | `deploy/cpp/hg_command.hpp` | `unitree_hg::LowCmd_` 打包、`make_pd_command`（默认电机内环 PD）、`make_torque_command`（回退纯力矩）、`make_damping_command`、CRC32 与遥控解码 |
 | C++ 只读影子推理 | `deploy/cpp/shadow.cpp` → `as2w_shadow` | 100% 只读订阅 `rt/lowstate` 并运行 ONNX 推理（`commands_published=0`），用于核验推理耗时、观测有限性与 50 Hz 周期抖动 |
 | C++ 主控制器 | `deploy/cpp/control.cpp` → `as2w_control` | 500 Hz 控制循环、电机失能/冻结监控、`--takeover --hold-current` 无缝接管、`--auto-enter` 一键入网、退出自动恢复原厂 `ai`、`--trace` 黑匣子记录 |
-| C++ 本地仿真桥 | `deploy/cpp/sim_bridge.cpp` → `as2w_sim_bridge` | 基于 MuJoCo C API 的 500 Hz `unitree_hg` DDS 虚拟机器人（严格锁定 `--interface lo` + 非零 Domain） |
+| C++ 本地仿真桥 | `simulation/cpp/sim_bridge.cpp` → `as2w_sim_bridge` | 基于 MuJoCo C API 的 500 Hz `unitree_hg` DDS 虚拟机器人（严格锁定 `--interface lo` + 非零 Domain） |
 | 遥控器切换守护 | `deploy/remote_switcher.py` | 原厂 `ai` 模式下只读待机；长按 `R1 + Start`（`0.3s`）自动安全检查并拉起 `as2w_control`，按 `Select`/`L1+X` 退出恢复原厂 `ai` 并回待机 |
-| Python 部署与仿真 | `deploy/sim_to_real.py`、`deploy/sdk_sim_bridge.py` | 共享 `deploy/common/runtime.py`，已同步支持 `--control-mode pd|tau`（默认 `pd`） |
+| Python 部署与仿真 | `deploy/python/sim_to_real.py`、`simulation/sdk_sim_bridge.py` | 共享 `deploy/common/runtime.py`，已同步支持 `--control-mode pd|tau`（默认 `pd`） |
 | 实机配置模板 | `deploy/configs/hardware.example.yaml` | 复制为 `deploy/configs/hardware.local.yaml` 使用（已加入 `.gitignore`，不入库） |
 
 策略契约与模型三件套（`policy.onnx`、`policy.yaml`、`policy.json`）必须来自同一次导出，不随 Git 分发；团队平地基线产物可在 GitHub Release `as2w-flat-dr-v1` 获取。
@@ -55,7 +55,7 @@ sudo apt update && sudo apt install -y git cmake build-essential python3-dev lib
 
 # 2. 在仓库根目录同步 Python 3.12 环境与隔离版 CycloneDDS / unitree_sdk2py
 uv sync --locked
-bash deploy/setup_sdk.sh
+bash tools/setup/setup_sdk.sh
 ```
 
 > 重要：安装 SDK 后请始终使用 `.venv/bin/python`（或 `uv run --no-sync python`）。切勿执行 `uv run --locked`，否则会将 `.venv` 重置回 `uv.lock` 并移除 `cyclonedds` 与 `unitree_sdk2py`。
@@ -268,4 +268,4 @@ stateDiagram-v2
 3. **`Operator wait timed out in RLFSMStatePassive` / `RLFSMStateGetUp`**
    - 未使用 `--auto-enter` 时，进入 `Passive` 后 2 秒内未按 `Start`、或 3 秒插值结束后 2 秒内未按 `A` 会触发安全超时退出。改用 `--auto-enter`（或 `remote_switcher.py`）即可自动完成过渡。
 4. **运行 Python 脚本提示 `No module named 'unitree_sdk2py'` 或 `cyclonedds`**
-   - 误用了 `uv run --locked` 覆盖了 `.venv`。重新运行 `bash deploy/setup_sdk.sh`，后续一律使用 `.venv/bin/python` 运行。
+   - 误用了 `uv run --locked` 覆盖了 `.venv`。重新运行 `bash tools/setup/setup_sdk.sh`，后续一律使用 `.venv/bin/python` 运行。

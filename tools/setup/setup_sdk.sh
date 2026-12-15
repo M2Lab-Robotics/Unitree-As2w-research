@@ -3,7 +3,7 @@
 # into this repository's isolated .deps/ and .venv/ (no system /usr/local writes).
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEPS_DIR="${ROOT_DIR}/.deps"
 CYCLONE_SRC="${DEPS_DIR}/cyclonedds"
 CYCLONE_INSTALL="${CYCLONE_SRC}/install"

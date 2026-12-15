@@ -1,5 +1,5 @@
 from pathlib import Path
-from deploy.common.runtime import load_config
+from deploy.common.config import load_config
 CONFIG = load_config()
 import isaaclab.sim as sim_utils
 from isaaclab.actuators import DCMotorCfg, ImplicitActuatorCfg, DelayedPDActuatorCfg

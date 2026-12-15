@@ -14,5 +14,5 @@ if [[ "${1:-}" == --check-only ]]; then
 fi
 exec env -u CUDA_VISIBLE_DEVICES "$PY" -m torch.distributed.run \
     --standalone --nnodes=1 --nproc_per_node=2 \
-    training/scripts/train.py --distributed --task AS2W-Flat-v0 --headless \
+    training/scripts/train.py --distributed --headless \
     "${CHECK_ARGS[@]}" "$@"

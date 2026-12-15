@@ -1,5 +1,4 @@
-"""Run the same exported AS2W policy and control contract in MuJoCo."""
-import argparse
+"""Shared MuJoCo scene, keyboard controls and simulation loop for AS2W policies."""
 import json
 import math
 from pathlib import Path
@@ -7,10 +6,10 @@ import sys
 import threading
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mujoco
 import numpy as np
-from deploy.common.runtime import ROOT, DEFAULT_CONFIG, load_config, PolicyRuntime, pd_torque
+from deploy.common.config import ROOT
+from deploy.common.runtime import pd_torque
 
 
 def load_scene(config, scene=None):
@@ -129,41 +128,22 @@ def reset_robot_state(model, data, cfg, qadr):
     mujoco.mj_forward(model, data)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--policy", type=Path)
-    parser.add_argument("--passive", action="store_true", help="Gravity/contact test without a policy")
-    parser.add_argument("--scene", type=Path, help="Override scene XML without changing the policy contract")
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    parser.add_argument("--headless", action="store_true")
-    parser.add_argument("--keyboard", action="store_true", help="Enable interactive keyboard velocity teleop in viewer")
-    parser.add_argument("--seconds", type=float, default=None)
-    parser.add_argument("--command", type=float, nargs=3, default=[0, 0, 0])
-    args = parser.parse_args()
-    if (args.policy is None) == (not args.passive):
-        parser.error("Choose exactly one of --policy or --passive")
-    if args.keyboard and args.headless:
-        parser.error("--keyboard cannot be used with --headless")
-    if args.seconds is None:
-        args.seconds = float("inf") if args.keyboard else 10.0
-    if (not math.isinf(args.seconds) and (not math.isfinite(args.seconds) or args.seconds <= 0)) or not np.isfinite(args.command).all():
-        parser.error("Duration and commands must be finite; duration must be positive")
-    cfg = load_config(args.config)
-    runtime = None if args.passive else PolicyRuntime(args.policy, cfg)
-    model, data = load_scene(cfg, args.scene)
+def run_simulation(cfg, runtime, *, scene, policy, command, headless, keyboard, seconds):
+    """Run MuJoCo in the joint order declared by the selected policy."""
+    model, data = load_scene(cfg, scene)
+    max_tilt = 0.0
     qadr = [model.joint(n).qposadr[0] for n in cfg["joint_names"]]
     dadr = [model.joint(n).dofadr[0] for n in cfg["joint_names"]]
     base = model.body(cfg["base_link"]).id
+    initial_xy = data.xpos[base, :2].copy()
     root_dadr = int(model.joint("root").dofadr[0])
-    data.qpos[qadr] = cfg["default_dof_pos"]
-    mujoco.mj_forward(model, data)
     max_contacts = 0
-    warnings = 0
     q_des, dq_des = np.asarray(cfg["default_dof_pos"]), np.zeros(16)
-    active_command = np.asarray(args.command, dtype=np.float64)
+    active_command = np.asarray(command, dtype=np.float64)
     rng = np.random.default_rng()
+
     def advance(step, cmd):
-        nonlocal q_des, dq_des, max_contacts, warnings
+        nonlocal q_des, dq_des, max_contacts, max_tilt
         if runtime is not None and step % cfg["decimation"] == 0:
             ang_vel = base_angular_velocity(model, data, base)
             q_des, dq_des = runtime.step(data.qpos[qadr], data.qvel[dadr],
@@ -181,15 +161,18 @@ def main():
         if warnings:
             raise RuntimeError("MuJoCo emitted a numerical warning")
         max_contacts = max(max_contacts, data.ncon)
-    steps = None if math.isinf(args.seconds) else math.ceil(args.seconds/cfg["dt"])
+        tilt = math.acos(float(np.clip(data.xmat[base, 8], -1, 1)))
+        max_tilt = max(max_tilt, math.degrees(tilt))
+
+    steps = None if math.isinf(seconds) else math.ceil(seconds/cfg["dt"])
     completed = 0
-    if args.headless:
+    if headless:
         for i in range(steps):
             advance(i, active_command)
             completed += 1
     else:
         from mujoco import viewer
-        teleop = KeyboardTeleop(args.command) if args.keyboard else None
+        teleop = KeyboardTeleop(command) if keyboard else None
         if teleop is not None:
             print(teleop.help_text(), flush=True)
         with viewer.launch_passive(model, data, key_callback=teleop.on_key if teleop else None) as window:
@@ -211,6 +194,7 @@ def main():
                         if runtime is not None:
                             runtime.reset()
                         q_des, dq_des = np.asarray(cfg["default_dof_pos"]), np.zeros(16)
+                        max_tilt = 0.0
                         i = 0
                         deadline = time.monotonic()
                     if do_push:
@@ -254,9 +238,7 @@ def main():
             print("", flush=True)
     print(json.dumps({"steps": completed, "simulated_seconds": float(data.time),
                       "max_contacts": max_contacts, "base_z": float(data.xpos[base, 2]),
-                      "finite_state": True, "policy": str(args.policy) if args.policy else None,
-                      "scene": str(args.scene or cfg["scene"]), "passive": args.passive}))
-
-
-if __name__ == "__main__":
-    main()
+                      "displacement_xy_m": (data.xpos[base, :2] - initial_xy).tolist(),
+                      "max_tilt_deg": max_tilt, "base_z_m": float(data.xpos[base, 2]),
+                      "finite_state": True, "policy": str(policy) if policy else None,
+                      "scene": str(scene or cfg["scene"]), "passive": runtime is None}))

@@ -5,6 +5,16 @@ from torch.distributions import Normal
 from loco_rl.utils import resolve_nn_activation
 
 
+def build_mlp(input_size, hidden_dims, output_size, activation):
+    """Shared layer order for training and exporting existing PPO checkpoints."""
+    layers = []
+    for width in hidden_dims:
+        layers.extend([nn.Linear(input_size, width), resolve_nn_activation(activation)])
+        input_size = width
+    layers.append(nn.Linear(input_size, output_size))
+    return nn.Sequential(*layers)
+
+
 class ActorCritic(nn.Module):
     is_recurrent = False
 
@@ -26,33 +36,8 @@ class ActorCritic(nn.Module):
                 + str([key for key in kwargs.keys()])
             )
         super().__init__()
-        activation = resolve_nn_activation(activation)
-
-        mlp_input_dim_a = num_actor_obs
-        mlp_input_dim_c = num_critic_obs
-        # Policy
-        actor_layers = []
-        actor_layers.append(nn.Linear(mlp_input_dim_a, actor_hidden_dims[0]))
-        actor_layers.append(activation)
-        for layer_index in range(len(actor_hidden_dims)):
-            if layer_index == len(actor_hidden_dims) - 1:
-                actor_layers.append(nn.Linear(actor_hidden_dims[layer_index], num_actions))
-            else:
-                actor_layers.append(nn.Linear(actor_hidden_dims[layer_index], actor_hidden_dims[layer_index + 1]))
-                actor_layers.append(activation)
-        self.actor = nn.Sequential(*actor_layers)
-
-        # Value function
-        critic_layers = []
-        critic_layers.append(nn.Linear(mlp_input_dim_c, critic_hidden_dims[0]))
-        critic_layers.append(activation)
-        for layer_index in range(len(critic_hidden_dims)):
-            if layer_index == len(critic_hidden_dims) - 1:
-                critic_layers.append(nn.Linear(critic_hidden_dims[layer_index], 1))
-            else:
-                critic_layers.append(nn.Linear(critic_hidden_dims[layer_index], critic_hidden_dims[layer_index + 1]))
-                critic_layers.append(activation)
-        self.critic = nn.Sequential(*critic_layers)
+        self.actor = build_mlp(num_actor_obs, actor_hidden_dims, num_actions, activation)
+        self.critic = build_mlp(num_critic_obs, critic_hidden_dims, 1, activation)
 
         print(f"Actor MLP: {self.actor}")
         print(f"Critic MLP: {self.critic}")

@@ -9,10 +9,10 @@
 场景通过 include 复用机器人。运行时根据共享配置按关节名称设置初始姿态，机身默认高度为 0.6m；不依赖 keyframe 或 URDF 文件排列顺序。
 
 ```bash
-.venv/bin/python deploy/sim_to_sim.py --passive --headless --seconds 5
-.venv/bin/python deploy/sim_to_sim.py --passive --scene as2w_model/scene_terrain.xml --seconds 5
+.venv/bin/python simulation/sim_to_sim.py --passive --headless --seconds 5
+.venv/bin/python simulation/sim_to_sim.py --passive --scene as2w_model/scene_terrain.xml --seconds 5
 # 交互式键盘遥控（方向键前后/转向、Z/X 横移、Enter 急停、9 施加随机推搡、Delete 复位、Home 相机跟随）
-.venv/bin/python deploy/sim_to_sim.py --policy exports/as2w/policy.onnx --config exports/as2w/policy.yaml --keyboard
+.venv/bin/python simulation/sim_to_sim.py --policy exports/as2w/policy.onnx --config exports/as2w/policy.yaml --keyboard
 ```
 
 `--passive` 不加载策略，也不施加控制力矩。无控制落地后塌下是预期现象。有策略时，`sim_to_sim.py` 才会计算观测、策略动作和反馈力矩。
@@ -36,7 +36,7 @@
 
 经 MuJoCo 全工作范围 490 组姿态扫描（对称/非对称外展 `hip ∈ [-0.25, 0.25]`、`thigh ∈ [-0.5, 1.8]`、`calf ∈ [-2.5, -0.9]`）以及前腿满行程 `hip ∈ [-0.785, +0.785]` 扫描，虚假自碰撞已清零（`0/490` 且满行程肩-头 0 误碰；仅在 `hip = ±0.30, thigh = -0.50, calf = -2.50` 等极端折腿内扣时保留真实物理自碰撞），同时 `as2w_sim.urdf` 与 `as2w.xml` 共 18 个刚体、30 个碰撞几何体保持完全一致。
 
-同时修复了 `deploy/sim_to_sim.py` 读取机身角速度时误用 `mjOBJ_BODY`（返回旋转近 90° 的惯性主轴系 `ximat`）导致偏航角速度轴错位的问题，改为使用 `mjOBJ_XBODY` 返回真实 `base_link` 几何机身系角速度，并补充回归测试覆盖。
+同时修复了 `simulation/sim_to_sim.py` 读取机身角速度时误用 `mjOBJ_BODY`（返回旋转近 90° 的惯性主轴系 `ximat`）导致偏航角速度轴错位的问题，改为使用 `mjOBJ_XBODY` 返回真实 `base_link` 几何机身系角速度，并补充回归测试覆盖。
 
 ## 验收边界
 

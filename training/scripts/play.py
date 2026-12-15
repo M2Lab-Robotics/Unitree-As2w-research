@@ -38,7 +38,7 @@ def main():
         from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
         import as2w_tasks  # noqa: F401; register AS2W tasks after launching Kit
         from as2w_tasks.validation import validate_environment
-        from deploy.common.runtime import load_config, config_digest
+        from deploy.common.config import load_config, config_digest
         from loco_rl.runners import OnPolicyRunner
 
         env_cfg = parse_env_cfg(args.task, device=args.device, num_envs=args.num_envs,

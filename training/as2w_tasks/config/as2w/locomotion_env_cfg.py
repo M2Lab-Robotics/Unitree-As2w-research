@@ -1,5 +1,5 @@
 from __future__ import annotations
-from deploy.common.runtime import load_config
+from deploy.common.config import load_config
 DEPLOY_CFG = load_config()
 import math
 import isaaclab.sim as sim_utils

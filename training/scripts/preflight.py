@@ -10,7 +10,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from deploy.common.runtime import load_config
+from deploy.common.config import load_config
 
 
 def check_assets():

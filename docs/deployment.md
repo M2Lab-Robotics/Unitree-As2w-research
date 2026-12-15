@@ -1,6 +1,8 @@
 # MuJoCo sim-to-sim 与 Python sim-to-real
 
-两种部署共用 `deploy/common/runtime.py`：读取同一份契约、构建 57 维输入、ONNX 推理、EMA/IIR 滤波、生成腿位置和轮速目标、计算限幅 PD 力矩。
+当前正式实机入口为 `deploy/remote_switcher.py` → C++ `as2w_control`，操作流程见 [Sim2Real 指南](sim2real.md)。本文中的 `deploy/python/sim_to_real.py` 保留为 Python SDK 参考实现及 DDS 联调入口。目录职责见 [部署目录](../deploy/README.md)。
+
+Python 仿真与 SDK 部署通过 `deploy/common/config.py` 加载并校验同一份契约，通过 `deploy/common/runtime.py` 构建 57 维输入、执行 ONNX 推理与 EMA/IIR 滤波、生成腿位置和轮速目标、计算限幅 PD 力矩。
 
 ## MuJoCo
 
@@ -8,8 +10,8 @@
 
 ```bash
 uv sync --locked
-uv run --locked python deploy/sim_to_sim.py --policy exports/as2w/policy.onnx --config exports/as2w/policy.yaml --seconds 10
-uv run --locked python deploy/sim_to_sim.py --policy exports/as2w/policy.onnx --config exports/as2w/policy.yaml --headless --seconds 10 --command 0 0 0
+uv run --locked python simulation/sim_to_sim.py --policy exports/as2w/policy.onnx --config exports/as2w/policy.yaml --seconds 10
+uv run --locked python simulation/sim_to_sim.py --policy exports/as2w/policy.onnx --config exports/as2w/policy.yaml --headless --seconds 10 --command 0 0 0
 ```
 
 已有训练与导出产物见 [平地训练记录](experiments/2026-12-03-flat-dr-sustained.md) 与 Release `as2w-flat-dr-v1`（运行前需将同次导出的三件套放到 `exports/as2w/`）。代码通过名称定位 MJCF 关节，每个物理步重新计算反馈力矩，使用 `qfrc_applied` 施加到相应关节，机身自由度不施加控制力。没有伪装成原厂服务或发送 DDS 命令。
@@ -18,17 +20,17 @@ uv run --locked python deploy/sim_to_sim.py --policy exports/as2w/policy.onnx --
 
 ## 实机依赖与本地 SDK 安装
 
-Python SDK 是外部通信依赖，不复制完整 SDK。`deploy/requirements-real.txt` 固定官方 Python SDK 提交（`814556d15970dd2ecf1c9984e845ca02ab07e206`）。由于当前环境为 Python 3.12（官方 `unitree_sdk2_python/setup.py` 旧锁定 `cyclonedds==0.10.2`），仓库提供了一键隔离安装脚本 `deploy/setup_sdk.sh`，将 CycloneDDS `0.10.x` C 库与 `cyclonedds==0.10.5`、`unitree_sdk2py` 全部安装在本地 `.deps/` 与 `.venv/` 内（不写入系统目录，不污染 Git）：
+Python SDK 是外部通信依赖，不复制完整 SDK。`tools/setup/requirements-real.txt` 固定官方 Python SDK 提交（`814556d15970dd2ecf1c9984e845ca02ab07e206`）。由于当前环境为 Python 3.12（官方 `unitree_sdk2_python/setup.py` 旧锁定 `cyclonedds==0.10.2`），仓库提供了一键隔离安装脚本 `tools/setup/setup_sdk.sh`，将 CycloneDDS `0.10.x` C 库与 `cyclonedds==0.10.5`、`unitree_sdk2py` 全部安装在本地 `.deps/` 与 `.venv/` 内（不写入系统目录，不污染 Git）：
 
 ```bash
-bash deploy/setup_sdk.sh
+bash tools/setup/setup_sdk.sh
 ```
 
 > 注意：安装可选 SDK 依赖后，运行 SDK 相关脚本请使用 `.venv/bin/python`（或 `uv run --no-sync python`）。直接运行 `uv run --locked` 会把 `.venv` 重置回 `uv.lock` 并移除上述可选 SDK 包。
 
 ## 双进程 SDK / DDS 通讯仿真（实机前闭环验证）
 
-在连接物理机器人之前，可以用 `deploy/sdk_sim_bridge.py` 启动一个 500 Hz 的 MuJoCo 虚拟 AS2W 机器人，通过真实的 CycloneDDS（`unitree_hg.LowState_` / `LowCmd_`、CRC32 校验、40 字节 `wireless_remote` 遥控包）与 `deploy/sim_to_real.py` 跨进程联调。
+在连接物理机器人之前，可以用 `simulation/sdk_sim_bridge.py` 启动一个 500 Hz 的 MuJoCo 虚拟 AS2W 机器人，通过真实的 CycloneDDS（`unitree_hg.LowState_` / `LowCmd_`、CRC32 校验、40 字节 `wireless_remote` 遥控包）与 `deploy/python/sim_to_real.py` 跨进程联调。
 
 为确保与物理机器人彻底隔离，仿真桥接采用双锁保护：
 - `deploy/configs/hardware.sim.yaml` 显式标记 `sim_only: true`（不加 `--sim-bridge` 时实机模式会直接拒绝使用该文件）；
@@ -39,13 +41,13 @@ bash deploy/setup_sdk.sh
 终端 1（启动虚拟机器人）：
 
 ```bash
-.venv/bin/python deploy/sdk_sim_bridge.py
+.venv/bin/python simulation/sdk_sim_bridge.py
 ```
 
 终端 2（运行影子推理）：
 
 ```bash
-.venv/bin/python deploy/sim_to_real.py \
+.venv/bin/python deploy/python/sim_to_real.py \
   --policy exports/as2w/policy.onnx \
   --config exports/as2w/policy.yaml \
   --hardware deploy/configs/hardware.sim.yaml \
@@ -57,13 +59,13 @@ bash deploy/setup_sdk.sh
 终端 1（启动带 3D 视窗的虚拟机器人）：
 
 ```bash
-.venv/bin/python deploy/sdk_sim_bridge.py
+.venv/bin/python simulation/sdk_sim_bridge.py
 ```
 
 终端 2（启动闭环控制器，运行 120 秒）：
 
 ```bash
-.venv/bin/python deploy/sim_to_real.py \
+.venv/bin/python deploy/python/sim_to_real.py \
   --policy exports/as2w/policy.onnx \
   --config exports/as2w/policy.yaml \
   --hardware deploy/configs/hardware.sim.yaml \
@@ -79,7 +81,7 @@ bash deploy/setup_sdk.sh
 无头自动化闭环验收示例：
 
 ```bash
-.venv/bin/python deploy/sdk_sim_bridge.py --headless --auto-sequence --seconds 11
+.venv/bin/python simulation/sdk_sim_bridge.py --headless --auto-sequence --seconds 11
 ```
 
 ## 实机参数与现场运行
@@ -93,7 +95,7 @@ bash deploy/setup_sdk.sh
 默认影子推理：只订阅与推理，不创建命令发布器；仍需真实且确认的映射与模式参数以正确解读状态。
 
 ```bash
-.venv/bin/python deploy/sim_to_real.py --policy exports/as2w/policy.onnx --config exports/as2w/policy.yaml --hardware deploy/configs/hardware.local.yaml --interface ROBOT_INTERFACE
+.venv/bin/python deploy/python/sim_to_real.py --policy exports/as2w/policy.onnx --config exports/as2w/policy.yaml --hardware deploy/configs/hardware.local.yaml --interface ROBOT_INTERFACE
 ```
 
 电机指令发送额外需要 `--execute`。它会查询原厂运控状态；未按 AS2W 交付流程释放控制权时拒绝执行，不自动调用 ReleaseMode。
@@ -125,4 +127,4 @@ bash deploy/setup_sdk.sh
 .venv/bin/python -m pytest tests -q
 ```
 
-测试在临时目录构造明确标记的合成 ONNX 模型，验证配置校验、姿态旋转、输入排列、滤波与轮控制、关节映射、力矩限幅、MuJoCo 闭环、虚拟遥控编码与正反映射、未确认硬件配置及仿真双锁隔离的提前拒绝；若已通过 `deploy/setup_sdk.sh` 安装 `unitree_sdk2py`，还会自动执行双进程 CycloneDDS 闭环测试（未安装 SDK 的离线环境用 `uv run --locked python -m pytest tests -q` 时该用例自动跳过）。测试模型不提交、不作为真实运动策略使用。
+测试在临时目录构造明确标记的合成 ONNX 模型，验证配置校验、姿态旋转、输入排列、滤波与轮控制、关节映射、力矩限幅、MuJoCo 闭环、虚拟遥控编码与正反映射、未确认硬件配置及仿真双锁隔离的提前拒绝；若已通过 `tools/setup/setup_sdk.sh` 安装 `unitree_sdk2py`，还会自动执行双进程 CycloneDDS 闭环测试（未安装 SDK 的离线环境用 `uv run --locked python -m pytest tests -q` 时该用例自动跳过）。测试模型不提交、不作为真实运动策略使用。

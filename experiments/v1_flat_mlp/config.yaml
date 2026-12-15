@@ -1,0 +1,11 @@
+# 目录名就是实验名。复制本目录即可建立独立的对照实验。
+task: AS2W-Flat-v0
+play_task: AS2W-Flat-Play-v0
+num_envs: 4096       # 每张 GPU 上的环境数
+max_iterations: 4000 # 本次训练轮数
+seed: 42
+
+# 仅列出本次需要指定的 PPO 参数，其他默认值见 rsl_rl_ppo_cfg.py。
+ppo:
+  learning_rate: 0.001
+  entropy_coef: 0.01

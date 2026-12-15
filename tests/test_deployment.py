@@ -12,8 +12,8 @@ import onnx
 from onnx import helper, numpy_helper, TensorProto
 import pytest
 
-from deploy.common.runtime import (ROOT, load_config, config_digest, PolicyRuntime,
-                                   gravity_in_body, pd_torque, validate_hardware)
+from deploy.common.config import ROOT, load_config, config_digest, validate_hardware
+from deploy.common.runtime import PolicyRuntime, gravity_in_body, pd_torque
 
 
 @pytest.fixture
@@ -75,7 +75,7 @@ def test_mjcf_mapping_and_torque_limits():
 def test_bad_hardware_is_rejected_before_sdk_import():
     with pytest.raises(ValueError,match="not been verified"):
         validate_hardware({"verified":False})
-    result=subprocess.run([sys.executable,"deploy/sim_to_real.py","--policy","missing.onnx",
+    result=subprocess.run([sys.executable,"deploy/python/sim_to_real.py","--policy","missing.onnx",
                            "--interface","dummy-test-interface","--execute"],cwd=ROOT,capture_output=True,text=True)
     assert result.returncode != 0
     assert "hardware parameters have not been verified" in result.stderr
@@ -95,7 +95,7 @@ def test_metadata_rejects_mismatch(policy):
 
 
 def test_sim_to_sim_pipeline_with_synthetic_policy(policy):
-    result=subprocess.run([sys.executable,"deploy/sim_to_sim.py","--policy",str(policy),
+    result=subprocess.run([sys.executable,"simulation/sim_to_sim.py","--policy",str(policy),
                            "--headless","--seconds","2"],cwd=ROOT,capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     report=json.loads(result.stdout)
@@ -103,21 +103,21 @@ def test_sim_to_sim_pipeline_with_synthetic_policy(policy):
 
 
 def test_scene_without_keyframes_and_passive_mode():
-    from deploy.sim_to_sim import load_scene
+    from simulation.sim_to_sim import load_scene
     cfg=load_config()
     model,data=load_scene(cfg)
     assert model.nkey == 0
     assert data.qpos[2] == 0.6
     np.testing.assert_allclose([data.qpos[model.joint(n).qposadr[0]] for n in cfg["joint_names"]],
                                cfg["default_dof_pos"])
-    result=subprocess.run([sys.executable,"deploy/sim_to_sim.py","--passive",
+    result=subprocess.run([sys.executable,"simulation/sim_to_sim.py","--passive",
                            "--headless","--seconds","0.2"],cwd=ROOT,capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     assert json.loads(result.stdout)["passive"] is True
 
 
 def test_terrain_override_preserves_contract():
-    from deploy.sim_to_sim import load_scene
+    from simulation.sim_to_sim import load_scene
     cfg=load_config()
     before=config_digest(cfg)
     model,data=load_scene(cfg,ROOT/"as2w_model/scene_terrain.xml")
@@ -136,7 +136,7 @@ def test_remote_velocity_is_bounded_and_has_deadband():
 
 def test_sim_to_sim_base_angular_velocity_uses_body_frame():
     import mujoco
-    from deploy.sim_to_sim import base_angular_velocity, load_scene
+    from simulation.sim_to_sim import base_angular_velocity, load_scene
     cfg=load_config()
     model,data=load_scene(cfg)
     base=model.body(cfg["base_link"]).id
@@ -146,7 +146,7 @@ def test_sim_to_sim_base_angular_velocity_uses_body_frame():
 
 
 def test_keyboard_teleop_updates_clamps_and_resets():
-    from deploy.sim_to_sim import KeyboardTeleop
+    from simulation.sim_to_sim import KeyboardTeleop
     teleop=KeyboardTeleop()
     for _ in range(10):
         teleop.on_key(KeyboardTeleop.KEY_UP)
@@ -177,7 +177,7 @@ def test_wireless_remote_pack_and_decode_roundtrip():
 
 def test_sim_bridge_hardware_mapping_roundtrip_with_signs_and_offsets():
     from types import SimpleNamespace
-    from deploy.sdk_sim_bridge import hardware_cmd_to_policy_torque, policy_to_hardware_state
+    from simulation.sdk_sim_bridge import hardware_cmd_to_policy_torque, policy_to_hardware_state
     hw = {
         "motor_indices": [34, 2, 19, 0, 5, 6, 7, 8, 9, 10, 11, 12, 20, 21, 22, 23],
         "motor_signs": [1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1],
@@ -212,21 +212,21 @@ def test_sim_bridge_safety_guards_remain_isolated_from_real_hardware(tmp_path):
     import yaml
     sim_hw_path = ROOT / "deploy/configs/hardware.sim.yaml"
     # Real mode rejects loopback.
-    r1 = subprocess.run([sys.executable, "deploy/sim_to_real.py", "--policy", "missing.onnx",
+    r1 = subprocess.run([sys.executable, "deploy/python/sim_to_real.py", "--policy", "missing.onnx",
                          "--hardware", str(sim_hw_path), "--interface", "lo"],
                         cwd=ROOT, capture_output=True, text=True)
     assert r1.returncode != 0
     # Real mode rejects sim_only hardware config on non-loopback interface.
-    r2 = subprocess.run([sys.executable, "deploy/sim_to_real.py", "--policy", "missing.onnx",
+    r2 = subprocess.run([sys.executable, "deploy/python/sim_to_real.py", "--policy", "missing.onnx",
                          "--hardware", str(sim_hw_path), "--interface", "eth0"],
                         cwd=ROOT, capture_output=True, text=True)
     assert r2.returncode != 0 and "sim_only" in r2.stderr and "unitree_sdk2py" not in r2.stderr
     # --sim-bridge rejects physical interface and domain 0.
-    r3 = subprocess.run([sys.executable, "deploy/sim_to_real.py", "--policy", "missing.onnx",
+    r3 = subprocess.run([sys.executable, "deploy/python/sim_to_real.py", "--policy", "missing.onnx",
                          "--hardware", str(sim_hw_path), "--interface", "eth0", "--sim-bridge"],
                         cwd=ROOT, capture_output=True, text=True)
     assert r3.returncode != 0 and "--interface lo" in r3.stderr
-    r4 = subprocess.run([sys.executable, "deploy/sim_to_real.py", "--policy", "missing.onnx",
+    r4 = subprocess.run([sys.executable, "deploy/python/sim_to_real.py", "--policy", "missing.onnx",
                          "--hardware", str(sim_hw_path), "--interface", "lo", "--sim-bridge", "--domain-id", "0"],
                         cwd=ROOT, capture_output=True, text=True)
     assert r4.returncode != 0 and "non-zero" in r4.stderr
@@ -235,22 +235,22 @@ def test_sim_bridge_safety_guards_remain_isolated_from_real_hardware(tmp_path):
     non_sim_hw["sim_only"] = False
     non_sim_path = tmp_path / "real_verified.yaml"
     non_sim_path.write_text(yaml.safe_dump(non_sim_hw))
-    r5 = subprocess.run([sys.executable, "deploy/sim_to_real.py", "--policy", "missing.onnx",
+    r5 = subprocess.run([sys.executable, "deploy/python/sim_to_real.py", "--policy", "missing.onnx",
                          "--hardware", str(non_sim_path), "--interface", "lo", "--sim-bridge"],
                         cwd=ROOT, capture_output=True, text=True)
     assert r5.returncode != 0 and "sim_only: true" in r5.stderr and "unitree_sdk2py" not in r5.stderr
     # Bridge itself refuses physical interface or domain 0.
-    r6 = subprocess.run([sys.executable, "deploy/sdk_sim_bridge.py", "--interface", "eth0", "--headless"],
+    r6 = subprocess.run([sys.executable, "simulation/sdk_sim_bridge.py", "--interface", "eth0", "--headless"],
                         cwd=ROOT, capture_output=True, text=True)
     assert r6.returncode != 0
-    r7 = subprocess.run([sys.executable, "deploy/sdk_sim_bridge.py", "--domain-id", "0", "--headless"],
+    r7 = subprocess.run([sys.executable, "simulation/sdk_sim_bridge.py", "--domain-id", "0", "--headless"],
                         cwd=ROOT, capture_output=True, text=True)
     assert r7.returncode != 0
 
 
 def test_virtual_remote_teleop_buttons_sticks_and_gantry():
     from deploy.common.remote_controller import KeyMap
-    from deploy.sdk_sim_bridge import VirtualRemoteTeleop
+    from simulation.sdk_sim_bridge import VirtualRemoteTeleop
     teleop = VirtualRemoteTeleop()
     teleop.on_key(VirtualRemoteTeleop.KEY_COMMA)
     teleop.on_key(VirtualRemoteTeleop.KEY_F9)
@@ -269,8 +269,8 @@ def test_virtual_remote_teleop_buttons_sticks_and_gantry():
 
 def test_pack_motor_commands_pd_and_tau_modes():
     from types import SimpleNamespace
-    from deploy.sdk_sim_bridge import hardware_cmd_to_policy_torque
-    from deploy.sim_to_real import pack_motor_commands
+    from simulation.sdk_sim_bridge import hardware_cmd_to_policy_torque
+    from deploy.python.sim_to_real import pack_motor_commands
 
     cfg = load_config()
     hw = {
@@ -409,13 +409,13 @@ def test_two_process_dds_bridge_roundtrip_with_synthetic_policy(policy, tmp_path
     hw_path = tmp_path / "hardware.fast.sim.yaml"
     hw_path.write_text(yaml.safe_dump(hw))
     bridge = subprocess.Popen(
-        [sys.executable, "deploy/sdk_sim_bridge.py", "--hardware", str(hw_path),
+        [sys.executable, "simulation/sdk_sim_bridge.py", "--hardware", str(hw_path),
          "--headless", "--auto-sequence", "--domain-id", "23", "--seconds", "3.0"],
         cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
     time.sleep(0.35)
     ctrl = subprocess.Popen(
-        [sys.executable, "deploy/sim_to_real.py", "--policy", str(policy),
+        [sys.executable, "deploy/python/sim_to_real.py", "--policy", str(policy),
          "--hardware", str(hw_path), "--interface", "lo", "--sim-bridge",
          "--domain-id", "23", "--execute", "--command-source", "remote", "--seconds", "3.0"],
         cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,

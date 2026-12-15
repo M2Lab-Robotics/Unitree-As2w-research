@@ -1,7 +1,7 @@
 """MuJoCo <-> Unitree unitree_hg DDS simulation bridge (virtual AS2W robot).
 
 Runs a 500 Hz MuJoCo physics server that speaks real CycloneDDS (`rt/lowstate`
-and `rt/lowcmd`) on local loopback (`lo`, non-zero DDS domain) so `deploy/sim_to_real.py`
+and `rt/lowcmd`) on local loopback (`lo`, non-zero DDS domain) so `deploy/python/sim_to_real.py`
 can be validated end-to-end across two separate OS processes before touching hardware.
 """
 import argparse
@@ -18,8 +18,8 @@ import numpy as np
 import yaml
 
 from deploy.common.remote_controller import KeyMap, pack_wireless_remote, velocity_to_sticks
-from deploy.common.runtime import DEFAULT_CONFIG, ROOT, load_config, validate_hardware
-from deploy.sim_to_sim import base_angular_velocity, base_body_velocity, load_scene, reset_robot_state
+from deploy.common.config import DEFAULT_CONFIG, ROOT, load_config, validate_hardware
+from simulation.runner import base_angular_velocity, base_body_velocity, load_scene, reset_robot_state
 
 
 def policy_to_hardware_state(q_policy, dq_policy, hw):

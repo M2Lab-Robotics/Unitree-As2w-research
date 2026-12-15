@@ -403,7 +403,7 @@
     {
       "upstream": "LocoWheeledLegged",
       "source": "deploy_real/model_actor_critic.py",
-      "destination": "deploy/common/model_actor_critic.py",
+      "destination": "training/scripts/model_actor_critic.py",
       "source_sha256": "92a517b255f748f3948e352d8cd982fc43ce38d09ce59aa7ca74c4fb69bf1fa3",
       "integrated_sha256": "65eeb4ab846055845b27f266ab3a602eba9307730635c0608a355b914c35aa7f",
       "modified": true
@@ -566,9 +566,10 @@
     }
   ],
   "adapted_glue": [
+    "deploy/common/config.py",
     "deploy/common/runtime.py",
-    "deploy/sim_to_sim.py",
-    "deploy/sim_to_real.py",
+    "simulation/sim_to_sim.py",
+    "deploy/python/sim_to_real.py",
     "training/scripts/export_policy.py",
     "training/as2w_tasks/validation.py",
     "training/setup_server.sh",

@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from deploy.common.runtime import load_config, config_digest
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "training"), str(ROOT)]
+from deploy.common.config import load_config, config_digest
 
 
 def main():
@@ -18,12 +19,11 @@ def main():
     config_path = args.config or args.checkpoint.parent / "params/deploy.yaml"
     cfg = load_config(config_path)
     import torch
-    from deploy.common.model_actor_critic import ActorCritic
+    from loco_rl.modules.actor_critic import build_mlp
     checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     if "obs_norm_state_dict" in checkpoint:
         raise ValueError("This baseline exporter does not support learned observation normalization")
-    actor = ActorCritic(num_actor_obs=57, num_actions=16,
-                        actor_hidden_dims=cfg["actor_hidden_dims"], activation=cfg["activation"]).actor
+    actor = build_mlp(cfg["num_observations"], cfg["actor_hidden_dims"], cfg["num_of_dofs"], cfg["activation"])
     weights = {key.removeprefix("actor."): value for key, value in checkpoint["model_state_dict"].items()
                if key.startswith("actor.")}
     actor.load_state_dict(weights, strict=True)

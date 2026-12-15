@@ -19,7 +19,7 @@ sys.path[:0] = [str(ROOT / "training"), str(ROOT)]
 import torch
 import torch.distributed as dist
 import yaml
-from deploy.common.runtime import load_config
+from deploy.common.config import load_config
 from loco_rl_distributed.distributed import (
     average_gradients, broadcast_module, global_standardize, assert_synchronized,
 )

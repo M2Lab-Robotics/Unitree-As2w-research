@@ -11,7 +11,8 @@ import numpy as np
 import torch
 import yaml
 from loco_rl.runners import OnPolicyRunner
-from deploy.common.runtime import load_config, PolicyRuntime
+from deploy.common.config import load_config
+from deploy.common.runtime import PolicyRuntime
 
 
 class TensorEnv:

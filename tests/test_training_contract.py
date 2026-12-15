@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 import pytest
-from deploy.common.runtime import ROOT, load_config
+from deploy.common.config import ROOT, load_config
 
 
 def module(path):

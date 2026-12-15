@@ -66,6 +66,7 @@ log/
 outputs/
 checkpoints/
 exports/
+/policies/
 *.onnx
 *.pt
 *.pth

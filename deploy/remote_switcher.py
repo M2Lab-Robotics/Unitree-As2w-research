@@ -26,7 +26,7 @@ import numpy as np
 import yaml
 
 from deploy.common.remote_controller import KeyMap, RemoteController
-from deploy.common.runtime import DEFAULT_CONFIG, ROOT, load_config, validate_hardware
+from deploy.common.config import DEFAULT_CONFIG, ROOT, load_config, validate_hardware
 
 DEFAULT_CONTROL_BIN = ROOT / ".deps/build-cpp/as2w_control"
 TRIGGER_CHOICES = ("r1+start", "r1+a", "l1+y", "f1")
