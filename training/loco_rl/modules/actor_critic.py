@@ -89,7 +89,7 @@ class ActorCritic(nn.Module):
 
     def update_distribution(self, observations):
         # compute mean
-        mean = self.actor(observations)
+        mean = self._actor_mean(observations)
         # compute standard deviation
         if self.noise_std_type == "scalar":
             std = self.std.expand_as(mean)
@@ -109,9 +109,11 @@ class ActorCritic(nn.Module):
     def get_actions_log_prob(self, actions):
         return self.distribution.log_prob(actions).sum(dim=-1)
 
+    def _actor_mean(self, observations):
+        return self.actor(observations)
+
     def act_inference(self, observations):
-        actions_mean = self.actor(observations)
-        return actions_mean
+        return self._actor_mean(observations)
 
     def evaluate(self, critic_observations, **kwargs):
         value = self.critic(critic_observations)

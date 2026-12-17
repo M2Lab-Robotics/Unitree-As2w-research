@@ -102,6 +102,8 @@ def gather_training_metrics(locs):
             total, count = episode.get(key, (0.0, 0))
             episode[key] = (total + tensor.sum().item(), count + tensor.numel())
     loss_keys = ("mean_value_loss", "mean_surrogate_loss", "mean_entropy", "mean_value")
+    if locs["mean_velocity_loss"] is not None:
+        loss_keys += ("mean_velocity_loss",)
     report = {key: locs[key] for key in loss_keys}
     report.update(episode=episode, rewards=list(locs["rewbuffer"]), lengths=list(locs["lenbuffer"]),
                   collection_time=locs["collection_time"], learn_time=locs["learn_time"])

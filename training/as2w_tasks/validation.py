@@ -1,11 +1,19 @@
 """Check the engine-resolved AS2W contract before learning or replay."""
 import numpy as np
+from deploy.common.config import HISTORY_FRAMES
 
 
 def validate_environment(env, config):
     env = env.unwrapped
-    if tuple(env.observation_manager.group_obs_dim["policy"]) != (57,):
-        raise ValueError("Engine policy observation is not 57-dimensional")
+    frame_size = config["num_observations"]
+    policy_shape = tuple(env.observation_manager.group_obs_dim["policy"])
+    if policy_shape == (HISTORY_FRAMES, frame_size):
+        critic_terms = env.observation_manager.active_terms["critic"]
+        critic_shape = tuple(env.observation_manager.group_obs_dim["critic"])
+        if critic_terms != config["observations"] + ["base_lin_vel"] or critic_shape != (frame_size + 3,):
+            raise ValueError("History critic must append three body-frame velocity components")
+    elif policy_shape != (frame_size,):
+        raise ValueError(f"Unexpected AS2W policy observation shape: {policy_shape}")
     if list(env.observation_manager.active_terms["policy"]) != config["observations"]:
         raise ValueError("Engine observation term order differs from deployment")
     if list(env.action_manager.active_terms) != ["leg_joint_pos", "wheel_joint_vel"]:
@@ -36,4 +44,4 @@ def validate_environment(env, config):
     positions = robot.data.default_joint_pos[0, indices].detach().cpu().numpy()
     np.testing.assert_allclose(positions, config["default_dof_pos"], atol=1e-6,
                                err_msg="Engine default pose differs from deployment")
-    print("[AS2W] Engine contract verified: 16 joints, 57 observations, 12 leg/4 wheel actions, 50 Hz.")
+    print(f"[AS2W] Engine contract verified: 16 joints, observations {policy_shape}, 12 leg/4 wheel actions, 50 Hz.")

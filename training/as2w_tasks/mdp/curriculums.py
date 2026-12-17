@@ -34,6 +34,9 @@ def terrain_levels_vel(
     # extract the used quantities (to enable type-hinting)
     asset: Articulation = env.scene[asset_cfg.name]
     terrain: TerrainImporter = env.scene.terrain
+    if env.common_step_counter == 0:
+        # The first reset runs the curriculum before teleporting robots to their terrain origins.
+        return terrain.terrain_levels.float().mean()
     command = env.command_manager.get_command("base_velocity")
     # compute the distance the robot walked
     distance = torch.norm(asset.data.root_pos_w[env_ids, :2] - env.scene.env_origins[env_ids, :2], dim=1)

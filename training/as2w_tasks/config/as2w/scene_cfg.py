@@ -14,6 +14,35 @@ import as2w_tasks.terrains as custom_terrain_gen
 from as2w_tasks.assets.as2w import AS2W_CFG as Robot_CFG
 
 
+STAIRS_TERRAIN_CFG = TerrainGeneratorCfg(
+    size=(8.0, 8.0),
+    border_width=8.0,
+    num_rows=8,
+    num_cols=8,
+    curriculum=True,
+    color_scheme="height",
+    seed=1,
+    sub_terrains={
+        "wide_pyramid": terrain_gen.MeshPyramidStairsTerrainCfg(
+            proportion=0.25, step_height_range=(0.04, 0.16), step_width=0.42,
+            platform_width=1.8, border_width=0.5,
+        ),
+        "wide_inverted_pyramid": terrain_gen.MeshInvertedPyramidStairsTerrainCfg(
+            proportion=0.25, step_height_range=(0.04, 0.16), step_width=0.42,
+            platform_width=1.8, border_width=0.5,
+        ),
+        "narrow_pyramid": terrain_gen.MeshPyramidStairsTerrainCfg(
+            proportion=0.25, step_height_range=(0.04, 0.14), step_width=0.28,
+            platform_width=1.8, border_width=0.5,
+        ),
+        "narrow_inverted_pyramid": terrain_gen.MeshInvertedPyramidStairsTerrainCfg(
+            proportion=0.25, step_height_range=(0.04, 0.14), step_width=0.28,
+            platform_width=1.8, border_width=0.5,
+        ),
+    },
+)
+
+
 @configclass
 class SceneCfg(InteractiveSceneCfg):
     replicate_physics = False

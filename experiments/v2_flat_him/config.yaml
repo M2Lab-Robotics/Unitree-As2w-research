@@ -1,0 +1,8 @@
+task: AS2W-Flat-HIM-v0
+play_task: AS2W-Flat-HIM-Play-v0
+num_envs: 4096
+max_iterations: 4000
+seed: 42
+ppo:
+  learning_rate: 0.001
+  entropy_coef: 0.01

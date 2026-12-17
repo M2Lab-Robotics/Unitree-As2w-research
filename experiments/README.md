@@ -59,6 +59,45 @@ python as2w.py --dry-run train --exp v1_low_lr
 
 目录名可使用英文字母、数字、下划线和连字符。提交实验配置时记录对照组、修改项以及评估命令，结果写到 [实验记录](../docs/experiments/)。
 
+### 平地对照实验 `v2_flat_him`
+
+[实验配置](v2_flat_him/config.yaml) 以 `v1_flat_mlp` 为对照，沿用平地任务的奖励、域随机化、动作映射、PPO 参数和训练轮数。六帧各 57 维的观测按最新到最旧排列。历史编码器用 `342 → 128 → 64 → 19` MLP 输出三维机身线速度估计和 16 维归一化隐变量。Actor 用最新帧、速度估计和隐变量输出 16 维动作，critic 用当前无噪声观测和仿真机身线速度。
+
+速度估计由当前仿真真值监督，均方误差以权重 1 加入 PPO 总损失。编码器与 actor 联合优化，隐变量的梯度来自 PPO。TensorBoard 的 `Loss/velocity_estimation` 记录速度估计误差。此实验对照的是 HIMLoco 风格的历史编码与速度监督。
+
+```bash
+source .venv-train/bin/activate
+python as2w.py train --exp v2_flat_him
+# 双卡与基线使用相同的全局环境数
+python as2w.py train --exp v2_flat_him --dual --num-envs 2048
+
+python as2w.py play --exp v2_flat_him --ckpt 500
+python as2w.py export --exp v2_flat_him --ckpt 500
+
+source .venv/bin/activate
+python as2w.py sim policies/v2_flat_him/运行目录名/500 --scene flat --headless --seconds 10 --command 0.4 0 0
+```
+
+评估时给基线策略用同样的平地场景、回放时长和速度指令。新策略的 ONNX 签名为 `[1,342] → [1,16]`，支持 Isaac Lab 检查点回放和 MuJoCo ONNX 回放。复位时首帧填满历史，随后每个策略步推进一帧。
+
+### Isaac Lab 楼梯实验 `him-stairs`
+
+[实验配置](him-stairs/config.yaml) 复用 `v2_flat_him` 的六帧网络、速度估计监督和 PPO 参数。Isaac Lab 生成四类楼梯，分别是宽、窄踏面的正金字塔和倒金字塔。从中央平台出发，正金字塔先下台阶，倒金字塔先上台阶。宽踏面进深 0.42 m、台阶高 0.04–0.16 m，窄踏面进深 0.28 m、台阶高 0.04–0.14 m。
+
+训练地形采用八级难度，机器人从最低两级开始，按现有地形课程根据行进距离升降级。Isaac Lab 回放把四类楼梯固定在中等难度，使用四个环境可让每类楼梯各分配一台机器人。
+
+```bash
+source .venv-train/bin/activate
+python as2w.py train --exp him-stairs
+python as2w.py train --exp him-stairs --dual --num-envs 2048
+# 按 nvidia-smi 编号选择双卡
+python as2w.py train --exp him-stairs --dual --gpus 0,4 --num-envs 2048
+
+# 将 500 替换为实际保存的检查点编号
+python as2w.py play --exp him-stairs --ckpt 500 --num-envs 4
+python as2w.py export --exp him-stairs --ckpt 500
+```
+
 ## 4. 需要改代码时从哪里读起
 
 | 要改的内容 | 入口 |
@@ -66,9 +105,9 @@ python as2w.py --dry-run train --exp v1_low_lr
 | 任务名和对应的环境类 | [任务注册](../training/as2w_tasks/config/as2w/__init__.py) |
 | 速度指令、奖励、地形、域随机化 | [训练配置文件索引](../docs/training.md#改训练时从哪里入手) |
 | 单帧观测、关节顺序、动作缩放 | [部署参数](../deploy/configs/as2w.yaml) 和 [训练校验](../training/as2w_tasks/validation.py) |
-| 网络和导出 | [ActorCritic](../training/loco_rl/modules/actor_critic.py) 和 [导出器](../training/scripts/export_policy.py) |
+| 网络和导出 | [单帧 ActorCritic](../training/loco_rl/modules/actor_critic.py)、[历史 ActorCritic](../training/loco_rl/modules/history_actor_critic.py) 和 [导出器](../training/scripts/export_policy.py) |
 | MuJoCo 主循环、接触与键盘 | [仿真主循环](../simulation/runner.py) |
-| 本地单帧推理与外部六帧推理 | [AS2W 运行时](../deploy/common/runtime.py) 和 [HIMLoco 回放](../simulation/sim_himloco.py) |
+| 本地单帧、六帧推理与外部 HIMLoco 回放 | [AS2W 运行时](../deploy/common/runtime.py) 和 [HIMLoco 回放](../simulation/sim_himloco.py) |
 | 实机控制与 SDK 仿真 | [部署目录](../deploy/README.md) |
 
-当前本仓库的训练和导出支持 57 维单帧平地 MLP。外部 HIMLoco 的 342 维模型可用 MuJoCo 回放。新增网络架构需要配套训练、导出和推理实现。实机控制器仍按单帧 AS2W 配置加载。
+本地 AS2W 历史策略沿用本仓库的观测顺序和动作滤波。外部 HIMLoco 策略由其原有清单选择回放方式。实机控制器支持 57 维单帧策略。

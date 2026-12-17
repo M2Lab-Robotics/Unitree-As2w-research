@@ -36,7 +36,15 @@ def experiment_config(name):
 
 def train_command(args, cfg):
     script = "training/run_distributed.sh" if args.dual else "training/run.sh"
-    command = ["bash", script, "--task", cfg["task"], "--experiment_name", args.exp]
+    command = ["bash", script]
+    if args.gpus is not None:
+        if not args.dual:
+            raise ValueError("--gpus 需要与 --dual 一起使用")
+        gpu_ids = args.gpus.split(",")
+        if not re.fullmatch(r"[0-9]+,[0-9]+", args.gpus) or int(gpu_ids[0]) == int(gpu_ids[1]):
+            raise ValueError("--gpus 需要两个不同的 NVIDIA GPU 编号，例如 0,4")
+        command.extend(["--gpus", args.gpus])
+    command.extend(["--task", cfg["task"], "--experiment_name", args.exp])
     envs = args.num_envs if args.num_envs is not None else cfg["num_envs"]
     iterations = args.iterations if args.iterations is not None else cfg["max_iterations"]
     if envs < 1 or iterations < 1:
@@ -69,7 +77,7 @@ def checkpoint_command(args, cfg):
         # Isaac Lab 用正则表达式匹配运行目录与文件名。
         return [TRAIN_PYTHON, "training/scripts/play.py", "--task", cfg["play_task"],
                 "--experiment_name", args.exp, "--load_run", re.escape(run.name) + "$",
-                "--checkpoint", re.escape(filename) + "$"]
+                "--checkpoint", re.escape(filename) + "$", "--num_envs", str(args.num_envs)]
     output = Path("policies") / args.exp / run.name / str(args.ckpt) / "policy.onnx"
     return [TRAIN_PYTHON, "training/scripts/export_policy.py", str(checkpoint), "--output", str(output)]
 
@@ -107,9 +115,11 @@ def main():
     actions.add_parser("list", help="列出实验、训练记录和本地策略")
     train = actions.add_parser("train", help="按实验配置训练")
     train.add_argument("--dual", action="store_true", help="双卡同步 PPO")
+    train.add_argument("--gpus", help="用于双卡训练的两个 nvidia-smi 编号，例如 0,4")
     train.add_argument("--num-envs", type=int, help="覆盖每卡环境数")
     train.add_argument("--iterations", type=int, help="覆盖训练轮数")
     play = actions.add_parser("play", help="在 Isaac Lab 回放检查点")
+    play.add_argument("--num-envs", type=int, default=1, help="并行回放环境数")
     export = actions.add_parser("export", help="导出策略到 policies/实验名/运行目录/轮数")
     for sub in (train, play, export):
         sub.add_argument("--exp", required=True, help="experiments 下的目录名")
@@ -150,7 +160,16 @@ def main():
         return
     if args.action != "sim" and not Path(TRAIN_PYTHON).is_file():
         parser.error("缺少 .venv-train，请在训练服务器先运行 bash training/setup_server.sh")
-    os.execvp(command[0], command)
+    env = os.environ.copy()
+    if args.action in {"train", "play"}:
+        host_libs = ROOT / ".deps/host-libs/usr/lib/x86_64-linux-gnu"
+        if host_libs.is_dir():
+            search_path = env.get("LD_LIBRARY_PATH")
+            env["LD_LIBRARY_PATH"] = f"{host_libs}:{search_path}" if search_path else str(host_libs)
+        runtime_dir = ROOT / ".deps/runtime"
+        if runtime_dir.is_dir():
+            env.setdefault("XDG_RUNTIME_DIR", str(runtime_dir))
+    os.execvpe(command[0], command, env)
 
 
 if __name__ == "__main__":

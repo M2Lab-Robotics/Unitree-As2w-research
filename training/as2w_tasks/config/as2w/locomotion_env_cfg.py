@@ -9,14 +9,14 @@ from as2w_tasks.assets.as2w import AS2W_CFG as Robot_CFG
 from .actions_cfg import ActionsCfg
 from .commands_cfg import CommandsCfg
 from .curriculum_cfg import CurriculumCfg
-from .observations_cfg import ObservationsCfg
+from .observations_cfg import HistoryObservationsCfg, ObservationsCfg
 from .randomization_cfg import EventCfg
 from .rewards_cfg import RewardsCfg
 from .robot_config import (
     BASE_LINK_NAME, CALF_JOINT_NAMES, DEPLOY_CFG, FOOT_LINK_NAME, HIP_JOINT_NAMES,
     JOINT_NAMES, LEG_JOINT_NAMES, THIGH_JOINT_NAMES, WHEEL_JOINT_NAMES,
 )
-from .scene_cfg import SceneCfg
+from .scene_cfg import STAIRS_TERRAIN_CFG, SceneCfg
 from .terminations_cfg import TerminationsCfg
 
 
@@ -53,11 +53,7 @@ class LocomotionEnvCfg(ManagerBasedRLEnvCfg):
     curriculum: CurriculumCfg = CurriculumCfg()
 
     def __post_init__(self):
-        self.scene.terrain.terrain_type = "plane"
-        self.scene.terrain.terrain_generator = None
-        self.scene.terrain.max_init_terrain_level = None
-        self.scene.terrain.visual_material = None
-        self.terminations.terrain_out_of_bounds = None
+        self._configure_terrain()
         self.decimation = 4
         self.episode_length_s = 20.0
         self.sim.dt = 0.005
@@ -83,6 +79,13 @@ class LocomotionEnvCfg(ManagerBasedRLEnvCfg):
             self.scene.contact_forces.update_period = self.sim.dt
         self.curriculum.configure(self.scene.terrain)
         self._disable_zero_weight_rewards()
+
+    def _configure_terrain(self):
+        self.scene.terrain.terrain_type = "plane"
+        self.scene.terrain.terrain_generator = None
+        self.scene.terrain.max_init_terrain_level = None
+        self.scene.terrain.visual_material = None
+        self.terminations.terrain_out_of_bounds = None
 
     def _disable_zero_weight_rewards(self):
         for attr in dir(self.rewards):
@@ -110,3 +113,41 @@ class LocomotionPlayEnvCfg(LocomotionEnvCfg):
                 self.curriculum.command_y_levels.params["range_multiplier"] = (1.0, 1.0)
             if getattr(self.curriculum, "command_z_levels", None) is not None:
                 self.curriculum.command_z_levels.params["range_multiplier"] = (1.0, 1.0)
+
+
+@configclass
+class HistoryLocomotionEnvCfg(LocomotionEnvCfg):
+    observations: HistoryObservationsCfg = HistoryObservationsCfg()
+
+
+@configclass
+class HistoryLocomotionPlayEnvCfg(LocomotionPlayEnvCfg):
+    observations: HistoryObservationsCfg = HistoryObservationsCfg()
+
+
+@configclass
+class StairsHistoryLocomotionEnvCfg(HistoryLocomotionEnvCfg):
+    def _configure_terrain(self):
+        self.scene.terrain.terrain_type = "generator"
+        self.scene.terrain.terrain_generator = STAIRS_TERRAIN_CFG.copy()
+        self.scene.terrain.max_init_terrain_level = 1
+        self.scene.terrain.visual_material = None
+
+
+@configclass
+class StairsHistoryLocomotionPlayEnvCfg(StairsHistoryLocomotionEnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _smaller_scene_for_playing(self)
+        self.viewer.origin_type = "env"
+        self.viewer.lookat = (0.0, 0.0, 0.0)
+        terrain = self.scene.terrain
+        terrain.max_init_terrain_level = 0
+        terrain.terrain_generator.num_rows = 1
+        terrain.terrain_generator.num_cols = len(terrain.terrain_generator.sub_terrains)
+        terrain.terrain_generator.difficulty_range = (0.5, 0.5)
+        # Keep ordered terrain columns for playback and keep each robot on its assigned stairs.
+        self.curriculum.terrain_levels = None
+        for term in (self.curriculum.command_x_levels, self.curriculum.command_y_levels,
+                     self.curriculum.command_z_levels):
+            term.params["range_multiplier"] = (1.0, 1.0)

@@ -38,7 +38,7 @@ def main():
     if not np.isfinite(args.command).all():
         parser.error("Duration and commands must be finite; duration must be positive")
     cfg = load_config(args.config)
-    runtime = None if args.passive else PolicyRuntime(args.policy, cfg)
+    runtime = None if args.passive else PolicyRuntime(args.policy, cfg, allow_history=True)
     run_simulation(cfg, runtime, scene=args.scene, policy=args.policy, command=args.command,
                    headless=args.headless, keyboard=args.keyboard, seconds=args.seconds)
 

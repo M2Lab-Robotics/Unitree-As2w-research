@@ -17,6 +17,7 @@ from loco_rl.algorithms import PPO
 from loco_rl.distributed import assert_synchronized, gather_training_metrics, validate_rollout_settings
 from loco_rl.env import VecEnv
 from loco_rl.modules import ActorCritic, ActorCriticRecurrent, EmpiricalNormalization
+from loco_rl.modules.history_actor_critic import HistoryActorCritic
 from loco_rl.utils import store_code_state
 
 
@@ -43,7 +44,11 @@ class OnPolicyRunner:
         obs, extras = self.env.get_observations()
         num_obs = obs.shape[1]
         num_critic_obs = extras["observations"].get("critic", obs).shape[1]
-        policy_classes = {"ActorCritic": ActorCritic, "ActorCriticRecurrent": ActorCriticRecurrent}
+        policy_classes = {
+            "ActorCritic": ActorCritic,
+            "ActorCriticRecurrent": ActorCriticRecurrent,
+            "HistoryActorCritic": HistoryActorCritic,
+        }
         policy_name = self.policy_cfg.pop("class_name")
         if policy_name not in policy_classes:
             raise ValueError(f"Unknown policy class {policy_name!r}. Available: {', '.join(policy_classes)}")
@@ -216,6 +221,7 @@ class OnPolicyRunner:
             # Update policy
             # Note: we keep arguments here since locals() loads them
             mean_value_loss, mean_surrogate_loss, mean_entropy, mean_rnd_loss, mean_symmetry_loss, mean_value = self.alg.update()
+            mean_velocity_loss = self.alg.mean_velocity_loss
             stop = time.time()
             learn_time = stop - start
             self.current_learning_iteration = it
@@ -289,6 +295,8 @@ class OnPolicyRunner:
             self.writer.add_scalar("Loss/rnd", locs["mean_rnd_loss"], locs["it"])
         if self.alg.symmetry:
             self.writer.add_scalar("Loss/symmetry", locs["mean_symmetry_loss"], locs["it"])
+        if locs["mean_velocity_loss"] is not None:
+            self.writer.add_scalar("Loss/velocity_estimation", locs["mean_velocity_loss"], locs["it"])
         self.writer.add_scalar("Loss/value", locs["mean_value"], locs["it"])
 
         # -- Policy

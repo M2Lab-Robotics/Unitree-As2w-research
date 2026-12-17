@@ -5,6 +5,7 @@ from isaaclab.utils import configclass
 from isaaclab.utils.noise import AdditiveUniformNoiseCfg as Unoise
 
 import as2w_tasks.mdp as mdp
+from deploy.common.config import HISTORY_FRAMES
 from .robot_config import DEPLOY_CFG, JOINT_NAMES, WHEEL_JOINT_NAMES
 
 
@@ -39,3 +40,18 @@ class ObservationsCfg:
             self.enable_corruption = False
     policy: PolicyCfg = PolicyCfg()
     critic: CriticCfg = CriticCfg()
+
+
+@configclass
+class HistoryObservationsCfg(ObservationsCfg):
+    @configclass
+    class HistoryPolicyCfg(ObservationsCfg.PolicyCfg):
+        history_length = HISTORY_FRAMES
+        flatten_history_dim = False
+
+    @configclass
+    class VelocityCriticCfg(ObservationsCfg.CriticCfg):
+        base_lin_vel = ObservationTermCfg(func=mdp.base_lin_vel)
+
+    policy: HistoryPolicyCfg = HistoryPolicyCfg()
+    critic: VelocityCriticCfg = VelocityCriticCfg()

@@ -35,9 +35,9 @@ def main():
         import gymnasium as gym
         import torch
         from isaaclab_tasks.utils import get_checkpoint_path, parse_env_cfg
-        from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
         import as2w_tasks  # noqa: F401; register AS2W tasks after launching Kit
         from as2w_tasks.validation import validate_environment
+        from as2w_tasks.vec_env import AS2WVecEnvWrapper
         from deploy.common.config import load_config, config_digest
         from loco_rl.runners import OnPolicyRunner
 
@@ -58,7 +58,7 @@ def main():
                 step_trigger=lambda step: step == 0, video_length=args.video_length,
                 disable_logger=True,
             )
-        env = RslRlVecEnvWrapper(env)
+        env = AS2WVecEnvWrapper(env)
         validate_environment(env, saved_config)
         device = env.unwrapped.device
         runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=device)

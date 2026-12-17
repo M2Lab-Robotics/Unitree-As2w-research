@@ -9,7 +9,7 @@ from training.scripts.cli_args import add_rsl_rl_args, update_rsl_rl_cfg
 
 
 def test_training_label_reaches_runner_and_cli_overrides_yaml():
-    args = Namespace(exp="v1_flat_mlp", dual=True, num_envs=8, iterations=2)
+    args = Namespace(exp="v1_flat_mlp", dual=True, gpus=None, num_envs=8, iterations=2)
     command = as2w.train_command(args, as2w.experiment_config(args.exp))
     assert command[1] == "training/run_distributed.sh"
     assert command[command.index("--num_envs") + 1] == "8"
@@ -20,6 +20,15 @@ def test_training_label_reaches_runner_and_cli_overrides_yaml():
     overrides, _ = parser.parse_known_args(command[2:])
     agent = update_rsl_rl_cfg(Namespace(experiment_name="as2w_flat", logger="tensorboard"), overrides)
     assert agent.experiment_name == args.exp
+
+    args.gpus = "0,4"
+    selected = as2w.train_command(args, as2w.experiment_config(args.exp))
+    assert selected[2:4] == ["--gpus", "0,4"]
+    assert selected[4:] == command[2:]
+
+    args.gpus = "0,0"
+    with pytest.raises(ValueError, match="两个不同"):
+        as2w.train_command(args, as2w.experiment_config(args.exp))
 
 
 def test_same_checkpoint_number_requires_explicit_run(tmp_path, monkeypatch):

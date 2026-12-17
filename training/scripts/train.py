@@ -75,7 +75,7 @@ from isaaclab.utils.dict import print_dict
 from isaaclab.utils.io import dump_pickle, dump_yaml
 from isaaclab_tasks.utils import get_checkpoint_path
 from isaaclab_tasks.utils.hydra import hydra_task_config
-from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper
+from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg
 
 # 将项目根目录加入 sys.path，以便从 scripts/ 运行时能 import as2w_tasks
 from pathlib import Path
@@ -151,7 +151,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         env = multi_agent_to_single_agent(env)
 
     # wrap around environment for rsl-rl
-    env = RslRlVecEnvWrapper(env)
+    from as2w_tasks.vec_env import AS2WVecEnvWrapper
+    env = AS2WVecEnvWrapper(env)
 
     from as2w_tasks.validation import validate_environment
     from deploy.common.config import load_config

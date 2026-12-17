@@ -68,7 +68,7 @@ bash training/run_distributed.sh --num_envs 2048 --max_iterations 1000 \
   --resume --load_run RUN_DIRECTORY --checkpoint CHECKPOINT.pt
 ```
 
-此入口使用 torchrun，清除 `CUDA_VISIBLE_DEVICES` 并固定物理 GPU 0、1，由 `LOCAL_RANK` 分配设备；不要额外传 `--device` 或 `agent.device`。`--num_envs` 为每卡数量，比较速度时需保持全局环境数相同。Ctrl+C 终止整个 torchrun 任务。
+此入口使用 torchrun，默认继承 `CUDA_VISIBLE_DEVICES` 并使用可见的前两张卡。`--gpus 0,4` 按 `nvidia-smi` 的物理编号明确指定两张卡，优先于继承的设置。进程按 `LOCAL_RANK` 分配设备。`--num_envs` 为每卡数量，比较速度时需保持全局环境数相同。Ctrl+C 终止整个 torchrun 任务。
 
 每卡独立采样，更新前同步初始参数、全局优势统计、自适应 KL 学习率和梯度；仅 rank 0 写日志与检查点。双卡恢复从检查点的下一轮开始，原单卡 runner 从保存的迭代号开始。检查点共用回放和导出接口。
 
@@ -86,14 +86,14 @@ bash training/run_distributed.sh --num_envs 2048 --max_iterations 1000 \
   logs/rsl_rl/as2w_flat/RUN_DIRECTORY/CHECKPOINT.pt --output exports/as2w/policy.onnx
 ```
 
-导出读取检查点旁的 `params/deploy.yaml`，生成 `policy.onnx`、`policy.yaml` 和含 SHA256 的 `policy.json`，并比较 PyTorch / ONNX 输出。只支持当前无经验归一化的前馈 MLP。三份产物一起使用，不能把配套 YAML 换成仓库当前配置。
+导出读取检查点旁的 `params/deploy.yaml`，生成 `policy.onnx`、`policy.yaml` 和含 SHA256 的 `policy.json`，并比较 PyTorch / ONNX 输出。支持无经验归一化的单帧 MLP 和六帧历史编码策略。历史策略的帧数、帧序和复位初始化方式记录在 `policy.json`，三份产物一起使用。
 
 ## 策略契约
 
 `deploy/configs/as2w.yaml` 是训练契约来源，每次训练保存快照：
 
 - 关节顺序：FR、FL、RR、RL 各 hip/thigh/calf，之后四个 foot 轮关节。
-- 57 维输入：机身角速度 3、重力方向 3、指令 3、相对关节位置 16（轮位置置零）、关节速度 16、上一步原始动作 16。
+- 单帧 57 维输入由机身角速度 3、重力方向 3、指令 3、相对关节位置 16（轮位置置零）、关节速度 16、上一步原始动作 16 组成。历史策略按最新到最旧拼接六帧。
 - 16 维输出：12 个腿位置偏移、4 个轮速。原始动作先滤波，再缩放并限幅。
 - 策略周期 20 ms；训练物理步 5 ms × 4，MuJoCo 物理步 2 ms × 10。
 

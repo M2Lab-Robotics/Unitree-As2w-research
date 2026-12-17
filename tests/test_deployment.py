@@ -12,28 +12,33 @@ import onnx
 from onnx import helper, numpy_helper, TensorProto
 import pytest
 
-from deploy.common.config import ROOT, load_config, config_digest, validate_hardware
+from deploy.common.config import HISTORY_FRAMES, ROOT, load_config, config_digest, validate_hardware
 from deploy.common.runtime import PolicyRuntime, gravity_in_body, pd_torque
 
 
 @pytest.fixture
-def policy(tmp_path):
+def policy(tmp_path, request):
     cfg = load_config()
+    history_frames = getattr(request, "param", 1)
+    input_size = cfg["num_observations"] * history_frames
     # Synthetic constant outputs exercise all legs and wheels; not a trained controller.
     bias = np.arange(16, dtype=np.float32)/32
     graph = helper.make_graph([
         helper.make_node("MatMul", ["observation", "weight"], ["linear"]),
         helper.make_node("Add", ["linear", "bias"], ["action"]),
-    ], "synthetic-test-only", [helper.make_tensor_value_info("observation", TensorProto.FLOAT, [1,57])],
+    ], "synthetic-test-only", [helper.make_tensor_value_info("observation", TensorProto.FLOAT, [1,input_size])],
        [helper.make_tensor_value_info("action", TensorProto.FLOAT, [1,16])],
-       initializer=[numpy_helper.from_array(np.zeros((57,16),np.float32),"weight"),
+       initializer=[numpy_helper.from_array(np.zeros((input_size,16),np.float32),"weight"),
                     numpy_helper.from_array(bias,"bias")])
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("",17)])
     model.ir_version = 9
     path = tmp_path/"synthetic.onnx"
     onnx.save(model, path)
-    path.with_suffix(".json").write_text(json.dumps({
-        "config_sha256":config_digest(cfg), "policy_sha256":hashlib.sha256(path.read_bytes()).hexdigest()}))
+    metadata = {"config_sha256": config_digest(cfg), "policy_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    if history_frames > 1:
+        metadata.update(inputs=input_size, history_frames=history_frames, history_order="newest_to_oldest",
+                        history_initialization="repeat_first_frame")
+    path.with_suffix(".json").write_text(json.dumps(metadata))
     return path
 
 
@@ -44,6 +49,24 @@ def test_gravity_matches_mujoco_rotation():
         matrix = np.zeros(9)
         mujoco.mju_quat2Mat(matrix,q)
         np.testing.assert_allclose(gravity_in_body(q),matrix.reshape(3,3).T@[0,0,-1],atol=1e-6)
+
+
+@pytest.mark.parametrize("policy", [HISTORY_FRAMES], indirect=True)
+def test_history_policy_pads_first_frame_and_resets(policy):
+    cfg = load_config()
+    with pytest.raises(ValueError, match="MuJoCo"):
+        PolicyRuntime(policy, cfg)
+    runtime = PolicyRuntime(policy, cfg, allow_history=True)
+    state = (cfg["default_dof_pos"], np.zeros(16), [1, 0, 0, 0], np.zeros(3))
+    runtime.step(*state, [1, 0, 0])
+    np.testing.assert_array_equal(runtime.history[:, 6], [1] * HISTORY_FRAMES)
+    runtime.step(*state, [2, 0, 0])
+    runtime.step(*state, [3, 0, 0])
+    np.testing.assert_array_equal(runtime.history[:, 6], [3, 2] + [1] * (HISTORY_FRAMES - 2))
+    runtime.reset()
+    runtime.step(*state, [4, 0, 0])
+    np.testing.assert_array_equal(runtime.history[:, 6], [4] * HISTORY_FRAMES)
+    np.testing.assert_array_equal(runtime.history[:, -16:], 0)
 
 
 def test_policy_observation_filter_and_wheel_control(policy):

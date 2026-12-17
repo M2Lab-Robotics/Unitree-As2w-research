@@ -9,6 +9,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "deploy/configs/as2w.yaml"
+HISTORY_FRAMES = 6
 
 
 def load_config(path=DEFAULT_CONFIG):

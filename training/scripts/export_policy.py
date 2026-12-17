@@ -1,13 +1,14 @@
-"""Export the local feedforward PPO actor and its deployment contract."""
+"""Export a local AS2W PPO actor and its inference contract."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "training"), str(ROOT)]
-from deploy.common.config import load_config, config_digest
+from deploy.common.config import HISTORY_FRAMES, load_config, config_digest
 
 
 def main():
@@ -22,29 +23,51 @@ def main():
     from loco_rl.modules.actor_critic import build_mlp
     checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     if "obs_norm_state_dict" in checkpoint:
-        raise ValueError("This baseline exporter does not support learned observation normalization")
-    actor = build_mlp(cfg["num_observations"], cfg["actor_hidden_dims"], cfg["num_of_dofs"], cfg["activation"])
-    weights = {key.removeprefix("actor."): value for key, value in checkpoint["model_state_dict"].items()
-               if key.startswith("actor.")}
-    actor.load_state_dict(weights, strict=True)
+        raise ValueError("Export does not support learned observation normalization")
+    weights = checkpoint["model_state_dict"]
+    history_frames = HISTORY_FRAMES if any(key.startswith("encoder.") for key in weights) else 1
+    frame_size = cfg["num_observations"]
+    input_size = history_frames * frame_size
+    output_size = cfg["num_of_dofs"]
+    if history_frames > 1:
+        from loco_rl.modules.history_actor_critic import HistoryActorCritic
+
+        policy = HistoryActorCritic(
+            input_size, frame_size + HistoryActorCritic.velocity_size, output_size,
+            actor_hidden_dims=cfg["actor_hidden_dims"], activation=cfg["activation"],
+        )
+        for name in ("actor", "encoder"):
+            prefix = f"{name}."
+            getattr(policy, name).load_state_dict(
+                {key.removeprefix(prefix): value for key, value in weights.items() if key.startswith(prefix)},
+                strict=True,
+            )
+        actor = policy
+    else:
+        actor = build_mlp(frame_size, cfg["actor_hidden_dims"], output_size, cfg["activation"])
+        actor.load_state_dict({key.removeprefix("actor."): value for key, value in weights.items()
+                               if key.startswith("actor.")}, strict=True)
     actor.eval()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    torch.onnx.export(actor, torch.zeros(1, 57), str(args.output), input_names=["observation"],
+    torch.onnx.export(actor, torch.zeros(1, input_size), str(args.output), input_names=["observation"],
                       output_names=["action"], opset_version=17, dynamo=False)
     import numpy as np
     import onnxruntime as ort
     session = ort.InferenceSession(str(args.output), providers=["CPUExecutionProvider"])
-    sample = np.random.default_rng(0).normal(size=(1,57)).astype(np.float32)
+    sample = np.random.default_rng(0).normal(size=(1, input_size)).astype(np.float32)
     with torch.inference_mode():
         expected = actor(torch.from_numpy(sample)).numpy()
     np.testing.assert_allclose(session.run(None,{"observation":sample})[0], expected, rtol=1e-4, atol=1e-5)
-    args.output.with_suffix(".json").write_text(json.dumps({
+    metadata = {
         "contract": cfg["contract"], "config_sha256": config_digest(cfg),
         "policy_sha256": hashlib.sha256(args.output.read_bytes()).hexdigest(),
         "checkpoint_sha256": hashlib.sha256(args.checkpoint.read_bytes()).hexdigest(),
-        "inputs": 57, "outputs": 16,
-    }, indent=2)+"\n")
-    import shutil
+        "inputs": input_size, "outputs": output_size,
+    }
+    if history_frames > 1:
+        metadata.update(history_frames=history_frames, history_order="newest_to_oldest",
+                        history_initialization="repeat_first_frame")
+    args.output.with_suffix(".json").write_text(json.dumps(metadata, indent=2) + "\n")
     shutil.copyfile(config_path, args.output.with_suffix(".yaml"))
     print(f"Exported and compared PyTorch/ONNX outputs: {args.output}")
 

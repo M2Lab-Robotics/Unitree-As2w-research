@@ -12,7 +12,7 @@ import math
 
 import numpy as np
 
-from deploy.common.config import config_digest
+from deploy.common.config import HISTORY_FRAMES, config_digest
 
 
 def gravity_in_body(quaternion):
@@ -26,7 +26,7 @@ def gravity_in_body(quaternion):
 
 
 class PolicyRuntime:
-    def __init__(self, policy_path, config):
+    def __init__(self, policy_path, config, *, allow_history=False):
         import onnxruntime as ort
         self.config = config
         policy_path = Path(policy_path)
@@ -35,19 +35,33 @@ class PolicyRuntime:
             raise ValueError("Policy metadata and deployment configuration differ")
         if metadata["policy_sha256"] != hashlib.sha256(policy_path.read_bytes()).hexdigest():
             raise ValueError("Policy file checksum differs from its metadata")
+        self.history_frames = metadata.get("history_frames", 1)
+        if type(self.history_frames) is not int:
+            raise ValueError("Invalid AS2W history frame count")
+        if self.history_frames != 1:
+            if not allow_history:
+                raise ValueError("History policies require the MuJoCo runtime")
+            if (self.history_frames != HISTORY_FRAMES
+                    or metadata.get("history_order") != "newest_to_oldest"
+                    or metadata.get("history_initialization") != "repeat_first_frame"):
+                raise ValueError("Invalid AS2W history observation contract")
+        input_size = config["num_observations"] * self.history_frames
+        if metadata.get("inputs", input_size) != input_size:
+            raise ValueError("Policy metadata input width differs from the observation contract")
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 1
         opts.inter_op_num_threads = 1
         self.session = ort.InferenceSession(str(policy_path), opts, providers=["CPUExecutionProvider"])
         inputs, outputs = self.session.get_inputs(), self.session.get_outputs()
-        if len(inputs) != 1 or len(outputs) != 1 or inputs[0].shape != [1, 57] or outputs[0].shape != [1, 16]:
-            raise ValueError("Expected a stateless ONNX policy [1,57] -> [1,16]")
+        if len(inputs) != 1 or len(outputs) != 1 or inputs[0].shape != [1, input_size] or outputs[0].shape != [1, 16]:
+            raise ValueError(f"Expected an ONNX policy [1,{input_size}] -> [1,16]")
         self.input_name = inputs[0].name
         self.reset()
 
     def reset(self):
         self.previous_action = np.zeros(16, dtype=np.float32)
         self.filtered_action = np.zeros(16, dtype=np.float32)
+        self.history = None
 
     def observation(self, q, dq, quaternion, angular_velocity, command):
         cfg = self.config
@@ -67,6 +81,14 @@ class PolicyRuntime:
 
     def step(self, q, dq, quaternion, angular_velocity, command):
         obs = self.observation(q, dq, quaternion, angular_velocity, command)
+        if self.history_frames > 1:
+            if self.history is None:
+                # Match Isaac Lab's circular buffer after an episode reset.
+                self.history = np.repeat(obs, self.history_frames, axis=0)
+            else:
+                self.history[1:] = self.history[:-1]
+                self.history[0] = obs[0]
+            obs = self.history.reshape(1, -1)
         raw = self.session.run(None, {self.input_name: obs})[0].reshape(16)
         if not np.isfinite(raw).all():
             raise ValueError("Policy emitted non-finite actions")

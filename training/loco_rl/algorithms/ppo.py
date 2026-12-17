@@ -214,6 +214,8 @@ class PPO:
         else:
             mean_symmetry_loss = None
         mean_value = 0
+        velocity_loss_fn = getattr(self.actor_critic, "velocity_estimation_loss", None)
+        self.mean_velocity_loss = 0.0 if velocity_loss_fn is not None else None
 
         # generator for mini batches
         if self.actor_critic.is_recurrent:
@@ -353,6 +355,10 @@ class PPO:
             #     continue
 
             loss = surrogate_loss + self.value_loss_coef * value_loss - self.entropy_coef * entropy_batch.mean()
+            if velocity_loss_fn is not None:
+                velocity_loss = velocity_loss_fn(obs_batch, critic_obs_batch)
+                loss += velocity_loss
+                self.mean_velocity_loss += velocity_loss.item()
 
             # # 最终检测
             # if not _isfinite(loss):
@@ -436,6 +442,8 @@ class PPO:
         mean_value_loss /= num_updates
         mean_surrogate_loss /= num_updates
         mean_entropy /= num_updates
+        if self.mean_velocity_loss is not None:
+            self.mean_velocity_loss /= num_updates
         # -- For RND
         if mean_rnd_loss is not None:
             mean_rnd_loss /= num_updates

@@ -3,6 +3,13 @@ CONFIG = load_config()
 from isaaclab.utils import configclass
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlPpoActorCriticCfg, RslRlPpoAlgorithmCfg
 
+_POLICY_CFG = RslRlPpoActorCriticCfg(
+    actor_hidden_dims=CONFIG["actor_hidden_dims"],
+    critic_hidden_dims=[512, 256, 128],
+    activation=CONFIG["activation"],
+    init_noise_std=1.0,
+)
+
 
 @configclass
 class LocomotionPPORunnerCfg(RslRlOnPolicyRunnerCfg):
@@ -10,12 +17,7 @@ class LocomotionPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     max_iterations = 80000
     save_interval = 500
     empirical_normalization = False
-    policy = RslRlPpoActorCriticCfg(
-        actor_hidden_dims=CONFIG["actor_hidden_dims"],
-        critic_hidden_dims=[512, 256, 128],
-        activation=CONFIG["activation"],
-        init_noise_std=1.0,
-    )
+    policy = _POLICY_CFG
     algorithm = RslRlPpoAlgorithmCfg(
         value_loss_coef=1.0,
         use_clipped_value_loss=True,
@@ -33,3 +35,14 @@ class LocomotionPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     experiment_name = "as2w_flat"
     logger = "tensorboard"
     wandb_project = "AS2W"
+
+
+@configclass
+class HistoryLocomotionPPORunnerCfg(LocomotionPPORunnerCfg):
+    policy = _POLICY_CFG.replace(class_name="HistoryActorCritic")
+    experiment_name = "v2_flat_him"
+
+
+@configclass
+class StairsHistoryLocomotionPPORunnerCfg(HistoryLocomotionPPORunnerCfg):
+    experiment_name = "him-stairs"
