@@ -48,6 +48,13 @@ tmux attach -t as2w-allterrain
 .venv-train/bin/python -m pytest tests/test_all_terrain.py tests/test_rough_policy.py tests/test_experiments.py -q
 ```
 
+`AS2W-AllTerrain-HIM-Play-v0` 将 `standing_fraction` 设为 `0.0`，因此默认单环境回放（`as2w.py play --exp him-allterrain --ckpt ...`）也会正常接收移动指令而不是停在站立组。对比新旧检查点时，请在**固定难度行、固定五组指令、相同种子**下运行：
+
+```bash
+CUDA_VISIBLE_DEVICES=<空闲卡号> .venv-train/bin/python training/scripts/eval_allterrain.py \
+  logs/rsl_rl/him-allterrain/<RUN>/model_<CKPT>.pt --level 2 --num-envs 40 --seed 42
+```
+
 离线检查不能替代 Isaac 物理训练验收。后续按平地前进、倒退、左右横移、左右转向、静止及不同高度上下楼梯分别回放和统计；在中间检查点确认倒退跟踪和站立已经改善，再评估更难楼梯。额外 4000 轮的学习效果需由回放确认。
 
 2026-12-21 验收：8 项离线回归通过；六个 CPU 进程从原检查点恢复全部网络及两个优化器，完成一次同步更新；六张真实 GPU 各 1024 个 Isaac 环境完成第 4000 轮更新并保存有限数值的 `model_4000.pt`。实际分组每卡为 154/307/563，策略契约检查通过。物理验收目录为 `logs/rsl_rl/him-allterrain/2026-12-21_08-08-35_smoke_allterrain_6gpu/`，控制台日志为 `outputs/allterrain_smoke_6gpu.log`。正式续训由 tmux 会话 `as2w-allterrain` 从原检查点另行启动，控制台日志为 `outputs/allterrain_resume_6gpu.log`。

@@ -23,15 +23,37 @@ class BalancedVelocityCommand(UniformVelocityCommand):
         if next(iter(gen.sub_terrains)) != "flat":
             raise ValueError("Fixed standing and flat-moving roles require the first terrain type to be flat")
         flat_fraction = gen.sub_terrains["flat"].proportion / sum(t.proportion for t in gen.sub_terrains.values())
-        if not 0 < cfg.standing_fraction < flat_fraction:
-            raise ValueError("Standing fraction must be positive and smaller than the flat terrain fraction")
+        if not 0 <= cfg.standing_fraction < flat_fraction:
+            raise ValueError("Standing fraction must be non-negative and smaller than the flat terrain fraction")
         columns = env.scene.terrain.terrain_types
         self.standing_envs = columns < round(gen.num_cols * cfg.standing_fraction)
         self.flat_envs = columns < round(gen.num_cols * flat_fraction)
         self.command_mode = torch.zeros_like(columns, dtype=torch.long)
+        self.mode_score_sum = torch.zeros(7, device=columns.device, dtype=torch.float32)
+        self.mode_step_count = torch.zeros(7, device=columns.device, dtype=torch.float32)
         print(f"[AS2W roles] standing={self.standing_envs.sum().item()}, "
               f"flat_moving={(self.flat_envs & ~self.standing_envs).sum().item()}, "
               f"complex={(~self.flat_envs).sum().item()} per rank")
+
+    def _update_metrics(self):
+        super()._update_metrics()
+        std_sq = self.cfg.tracking_std ** 2
+        lin_vel = self.robot.data.root_lin_vel_b
+        ang_vel = self.robot.data.root_ang_vel_b
+        ex = torch.exp(-(self.vel_command_b[:, 0] - lin_vel[:, 0]).square() / std_sq)
+        ey = torch.exp(-(self.vel_command_b[:, 1] - lin_vel[:, 1]).square() / std_sq)
+        ez = torch.exp(-(self.vel_command_b[:, 2] - ang_vel[:, 2]).square() / std_sq)
+        upright = (-self.robot.data.projected_gravity_b[:, 2]).clamp_min(0.0)
+        step_score = torch.minimum(torch.minimum(ex, ey), ez) * upright
+        self.mode_score_sum.index_add_(0, self.command_mode, step_score)
+        self.mode_step_count.index_add_(0, self.command_mode, torch.ones_like(step_score))
+
+    def pop_mode_scores(self):
+        sums = self.mode_score_sum.clone()
+        counts = self.mode_step_count.clone()
+        self.mode_score_sum.zero_()
+        self.mode_step_count.zero_()
+        return sums, counts
 
     def _resample_command(self, env_ids):
         env_ids = torch.as_tensor(env_ids, device=self.device, dtype=torch.long)
@@ -77,6 +99,7 @@ class BalancedVelocityCommand(UniformVelocityCommand):
 class BalancedVelocityCommandCfg(UniformVelocityCommandCfg):
     class_type = BalancedVelocityCommand
     standing_fraction: float = 0.15
+    tracking_std: float = 0.28
 
 
 def role_posture_l2(env, legs):
@@ -136,6 +159,24 @@ class TrackingTerrainCurriculum(ManagerTermBase):
         terrain = env.scene.terrain
         command = env.command_manager.get_term("base_velocity")
         if env.common_step_counter:
+            if hasattr(command, "pop_mode_scores"):
+                alpha = 0.1
+                mode_sums, mode_counts = command.pop_mode_scores()
+                for m in (
+                    BalancedVelocityCommand.MODE_FORWARD,
+                    BalancedVelocityCommand.MODE_REVERSE,
+                    BalancedVelocityCommand.MODE_LATERAL,
+                    BalancedVelocityCommand.MODE_TURNING,
+                    BalancedVelocityCommand.MODE_COMBINED,
+                    BalancedVelocityCommand.MODE_STOP,
+                ):
+                    if mode_counts[m] > 0:
+                        val = mode_sums[m] / mode_counts[m]
+                        if self.mode_seen[m]:
+                            self.mode_tracking_ema[m] = (1 - alpha) * self.mode_tracking_ema[m] + alpha * val
+                        else:
+                            self.mode_tracking_ema[m] = val
+                            self.mode_seen[m] = True
             ids = env_ids[env.reset_buf[env_ids].bool()]
             if ids.numel() > 0:
                 duration = (env.episode_length_buf[ids] * env.step_dt).clamp_min(env.step_dt)
@@ -154,24 +195,6 @@ class TrackingTerrainCurriculum(ManagerTermBase):
                             - env.scene.env_origins[ids, :2]).norm(dim=1)
                 self.last_tracking[ids] = tracking
                 self.has_episode[ids] = True
-                if hasattr(command, "command_mode"):
-                    alpha = 0.1
-                    modes = command.command_mode[ids]
-                    for m in (
-                        BalancedVelocityCommand.MODE_FORWARD,
-                        BalancedVelocityCommand.MODE_REVERSE,
-                        BalancedVelocityCommand.MODE_LATERAL,
-                        BalancedVelocityCommand.MODE_TURNING,
-                        BalancedVelocityCommand.MODE_COMBINED,
-                    ):
-                        mask = modes == m
-                        if mask.any():
-                            val = tracking[mask].mean()
-                            if self.mode_seen[m]:
-                                self.mode_tracking_ema[m] = (1 - alpha) * self.mode_tracking_ema[m] + alpha * val
-                            else:
-                                self.mode_tracking_ema[m] = val
-                                self.mode_seen[m] = True
                 complex_mask = ~command.flat_envs[ids]
                 if complex_mask.any():
                     fail_rate = failed[complex_mask].float().mean()
@@ -214,6 +237,7 @@ class TrackingTerrainCurriculum(ManagerTermBase):
             ("lateral", BalancedVelocityCommand.MODE_LATERAL),
             ("turning", BalancedVelocityCommand.MODE_TURNING),
             ("combined", BalancedVelocityCommand.MODE_COMBINED),
+            ("stop", BalancedVelocityCommand.MODE_STOP),
         ):
             metrics[f"tracking/{mode_name}"] = self.mode_tracking_ema[mode_idx].clone()
         metrics["fail_rate/complex"] = self.complex_fail_ema.clone()

@@ -65,7 +65,7 @@ def train_command(args, cfg):
     num_gpus = gpus if gpus is not None else (2 if dual else 1)
     script = "training/run_distributed.sh" if num_gpus >= 2 else "training/run.sh"
     command = ["bash", script]
-    if num_gpus > 2:
+    if num_gpus >= 2:
         command.extend(["--nproc", str(num_gpus)])
     command.extend(["--task", cfg["task"], "--experiment_name", args.exp])
     envs = args.num_envs if args.num_envs is not None else cfg["num_envs"]
@@ -142,6 +142,22 @@ def simulation_command(args):
     return command + ["--command", *map(str, args.command)]
 
 
+def runtime_env(action, base_env=None):
+    env = dict(os.environ if base_env is None else base_env)
+    if action in {"train", "play"}:
+        host_libs = ROOT / ".deps/host-libs/usr/lib/x86_64-linux-gnu"
+        if host_libs.is_dir():
+            host_libs_str = str(host_libs)
+            current = env.get("LD_LIBRARY_PATH", "")
+            parts = [p for p in current.split(":") if p]
+            if host_libs_str not in parts:
+                env["LD_LIBRARY_PATH"] = ":".join([host_libs_str, *parts])
+        runtime_dir = ROOT / ".deps/runtime"
+        if runtime_dir.is_dir():
+            env.setdefault("XDG_RUNTIME_DIR", str(runtime_dir))
+    return env
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="只打印将执行的命令")
@@ -200,7 +216,7 @@ def main():
         return
     if args.action != "sim" and not Path(TRAIN_PYTHON).is_file():
         parser.error("缺少 .venv-train，请在训练服务器先运行 bash training/setup_server.sh")
-    os.execvp(command[0], command)
+    os.execvpe(command[0], command, runtime_env(args.action))
 
 
 if __name__ == "__main__":

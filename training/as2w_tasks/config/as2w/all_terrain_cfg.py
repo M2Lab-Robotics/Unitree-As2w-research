@@ -115,6 +115,7 @@ class AllTerrainPlayEnvCfg(AllTerrainEnvCfg):
         self.scene.terrain.terrain_generator.num_rows = 4
         self.scene.terrain.terrain_generator.num_cols = 20
         self.scene.terrain.max_init_terrain_level = 3
+        self.commands.base_velocity.standing_fraction = 0.0
         self.events.push_robot = None
         self.curriculum.terrain_levels.params["advance"] = False
         self.observations.policy.enable_corruption = False

@@ -12,6 +12,7 @@ def test_training_label_reaches_runner_and_cli_overrides_yaml():
     args = Namespace(exp="v1_flat_mlp", dual=True, num_envs=8, iterations=2)
     command = as2w.train_command(args, as2w.experiment_config(args.exp))
     assert command[1] == "training/run_distributed.sh"
+    assert command[2:4] == ["--nproc", "2"]
     assert command[command.index("--num_envs") + 1] == "8"
     assert command[command.index("--max_iterations") + 1] == "2"
     assert "agent.algorithm.learning_rate=0.001" in command
@@ -70,3 +71,29 @@ def test_train_supports_multi_gpu_resume_and_rejects_conflicts(tmp_path, monkeyp
                                      iterations=None, ckpt=3999, run="2026-12-19_run",
                                      resume_exp="him-stable", reset_optimizer=True,
                                      pretrained=True), cfg)
+
+    dual_cmd = as2w.train_command(Namespace(exp="him-allterrain", dual=False, gpus=2,
+                                            num_envs=None, iterations=None), cfg)
+    assert dual_cmd[:4] == ["bash", "training/run_distributed.sh", "--nproc", "2"]
+
+
+def test_runtime_env_injects_host_libs_without_duplication(tmp_path, monkeypatch):
+    host_libs = tmp_path / ".deps/host-libs/usr/lib/x86_64-linux-gnu"
+    runtime_dir = tmp_path / ".deps/runtime"
+    host_libs.mkdir(parents=True)
+    runtime_dir.mkdir(parents=True)
+    monkeypatch.setattr(as2w, "ROOT", tmp_path)
+
+    for action in ("train", "play"):
+        env = as2w.runtime_env(action, {"LD_LIBRARY_PATH": "/usr/lib"})
+        assert env["LD_LIBRARY_PATH"] == f"{host_libs}:/usr/lib"
+        assert env["XDG_RUNTIME_DIR"] == str(runtime_dir)
+        # Running twice must not duplicate host_libs.
+        env2 = as2w.runtime_env(action, env)
+        assert env2["LD_LIBRARY_PATH"].split(":").count(str(host_libs)) == 1
+
+    for action in ("sim", "export"):
+        base = {"LD_LIBRARY_PATH": "/usr/lib"}
+        env = as2w.runtime_env(action, base)
+        assert env == base
+        assert "XDG_RUNTIME_DIR" not in env

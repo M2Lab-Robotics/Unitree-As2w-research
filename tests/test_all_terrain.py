@@ -21,6 +21,9 @@ def mdp(monkeypatch):
                 self.vel_command_b[ids, axis] = torch.empty(len(ids)).uniform_(*limits)
             self.is_standing_env[ids] = torch.rand(len(ids)) < self.cfg.rel_standing_envs
 
+        def _update_metrics(self):
+            pass
+
     class ManagerTerm:
         def __init__(self, cfg, env):
             pass
@@ -185,3 +188,102 @@ def test_tile_timeout_is_symmetric_for_forward_reverse_and_lateral_motion(mdp):
     scene.env_origins = torch.zeros(5, 3)
     scene.terrain = NS(cfg=NS(terrain_generator=NS(size=(8., 8.))))
     assert mdp.tile_out_of_bounds(NS(scene=scene)).tolist() == [True, True, True, True, False]
+
+
+def test_play_mode_zero_standing_fraction_moves_single_env(mdp):
+    generator = NS(num_cols=20, sub_terrains={"flat": NS(proportion=.45), "rough": NS(proportion=.55)})
+    terrain = NS(cfg=NS(terrain_generator=generator), terrain_types=torch.tensor([0], dtype=torch.long))
+    env = NS(scene=NS(terrain=terrain))
+    cfg = NS(
+        standing_fraction=0.0,
+        rel_standing_envs=0.0,
+        tracking_std=0.28,
+        ranges=NS(lin_vel_x=(-0.8, 0.8), lin_vel_y=(-0.35, 0.35), ang_vel_z=(-0.8, 0.8)),
+    )
+    command = mdp.BalancedVelocityCommand(cfg, env)
+    command.device = "cpu"
+    command.vel_command_b = torch.zeros(1, 3)
+    command.is_standing_env = torch.zeros(1, dtype=torch.bool)
+    assert not command.standing_envs.any()
+    command._resample_command(torch.tensor([0]))
+    assert not command.is_standing_env.any()
+    assert command.command_mode[0].item() != mdp.BalancedVelocityCommand.MODE_STANDING
+
+
+def test_per_step_mode_metrics_do_not_mix_switched_commands(mdp):
+    gen = NS(num_cols=20, sub_terrains={"flat": NS(proportion=0.45), "rough": NS(proportion=0.55)})
+    terrain = NS(
+        cfg=NS(terrain_generator=gen),
+        terrain_levels=torch.zeros(2, dtype=torch.long),
+        terrain_types=torch.tensor([0, 15], dtype=torch.long),
+        update_env_origins=lambda *args: None,
+    )
+    cfg = NS(standing_fraction=0.0, rel_standing_envs=0.0, tracking_std=0.28)
+    command = mdp.BalancedVelocityCommand(cfg, NS(scene=NS(terrain=terrain)))
+    command.device = "cpu"
+    command.vel_command_b = torch.zeros(2, 3)
+
+    # First 5 steps: MODE_FORWARD with perfect tracking -> score == 1.0.
+    command.command_mode[:] = mdp.BalancedVelocityCommand.MODE_FORWARD
+    command.vel_command_b[:] = torch.tensor([[0.5, 0.0, 0.0], [0.5, 0.0, 0.0]])
+    command.robot = NS(data=NS(
+        root_lin_vel_b=torch.tensor([[0.5, 0.0, 0.0], [0.5, 0.0, 0.0]]),
+        root_ang_vel_b=torch.zeros(2, 3),
+        projected_gravity_b=torch.tensor([[0.0, 0.0, -1.0], [0.0, 0.0, -1.0]]),
+    ))
+    for _ in range(5):
+        command._update_metrics()
+
+    # Next 5 steps before reset: MODE_REVERSE with large error -> score < 0.2.
+    command.command_mode[:] = mdp.BalancedVelocityCommand.MODE_REVERSE
+    command.vel_command_b[:] = torch.tensor([[-0.5, 0.0, 0.0], [-0.5, 0.0, 0.0]])
+    command.robot.data.root_lin_vel_b = torch.tensor([[0.5, 0.0, 0.0], [0.5, 0.0, 0.0]])
+    for _ in range(5):
+        command._update_metrics()
+
+    class Scene(dict):
+        pass
+
+    scene = Scene(robot=NS(data=NS(root_pos_w=torch.zeros(2, 3))))
+    scene.terrain, scene.env_origins = terrain, torch.zeros(2, 3)
+    env = NS(
+        num_envs=2, device="cpu", scene=scene, common_step_counter=10,
+        reset_buf=torch.ones(2, dtype=torch.bool),
+        episode_length_buf=torch.tensor([10, 10]), step_dt=0.02, max_episode_length=100,
+        command_manager=NS(get_term=lambda name: command),
+        termination_manager=NS(terminated=torch.zeros(2, dtype=torch.bool), active_terms=()),
+        reward_manager=NS(
+            get_term_cfg=lambda name: NS(weight=1.0),
+            _episode_sums={n: torch.zeros(2) for n in ("track_lin_vel_x_exp", "track_lin_vel_y_exp", "track_ang_vel_z_exp")},
+        ),
+    )
+    curriculum = mdp.TrackingTerrainCurriculum(None, env)
+    metrics = curriculum(env, torch.arange(2))
+    assert metrics["tracking/forward"].item() > 0.99
+    assert metrics["tracking/reverse"].item() < 0.05
+    assert "tracking/stop" in metrics
+
+
+def test_eval_allterrain_presets_and_summary():
+    path = Path(__file__).resolve().parents[1] / "training/scripts/eval_allterrain.py"
+    spec = importlib.util.spec_from_file_location("eval_allterrain_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert set(mod.COMMAND_PRESETS) == {"standing", "forward", "reverse", "lateral", "turning"}
+    summary = mod.summarize_mode_metrics(
+        terrain_names=["flat", "rough"],
+        terrain_kind=[0, 0, 1, 1],
+        vel_err_xy=[1.0, 2.0, 4.0, 6.0],
+        vel_err_yaw=[0.5, 0.5, 1.0, 3.0],
+        tracking_score=[9.0, 8.0, 5.0, 3.0],
+        max_tilt_deg=[2.0, 4.0, 10.0, 20.0],
+        action_rate_sum=[1.0, 3.0, 4.0, 8.0],
+        step_counts=[10, 10, 10, 10],
+        fell=[False, False, False, True],
+        oob=[False, True, False, False],
+    )
+    assert summary["overall"]["envs"] == 4
+    assert summary["overall"]["fall_rate"] == 0.25
+    assert summary["overall"]["oob_rate"] == 0.25
+    assert summary["terrain"]["flat"]["mean_vel_err_xy"] == 0.15
+    assert summary["terrain"]["rough"]["max_tilt_deg"] == 20.0
