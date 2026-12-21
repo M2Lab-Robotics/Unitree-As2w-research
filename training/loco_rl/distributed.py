@@ -44,7 +44,7 @@ def global_standardize(values):
 
 def average_gradients(module):
     """Average the complete gradient vector before applying gradient clipping."""
-    params = [p for p in module.parameters() if p.requires_grad]
+    params = [p for p in (module.parameters() if isinstance(module, torch.nn.Module) else module) if p.requires_grad]
     gradients = torch.cat([(p.grad if p.grad is not None else torch.zeros_like(p)).reshape(-1) for p in params])
     gradients.div_(dist.get_world_size())
     dist.all_reduce(gradients)
@@ -96,15 +96,24 @@ def gather_training_metrics(locs):
     """Merge training statistics on rank zero and keep the longest worker timings."""
     rank, world_size = dist.get_rank(), dist.get_world_size()
     episode = {}
+    snapshots = {}
     for info in locs["ep_infos"]:
         for key, value in info.items():
+            if key.startswith(("Curriculum/lane/up_", "Curriculum/lane/down_")) or (
+                key.startswith("Curriculum/lane/") and key.count("/") == 3
+            ):
+                snapshots[key] = value
+                continue
             tensor = torch.as_tensor(value).detach().double()
             total, count = episode.get(key, (0.0, 0))
             episode[key] = (total + tensor.sum().item(), count + tensor.numel())
     loss_keys = ("mean_value_loss", "mean_surrogate_loss", "mean_entropy", "mean_value")
     if locs["mean_velocity_loss"] is not None:
         loss_keys += ("mean_velocity_loss",)
+    if locs.get("mean_swap_loss") is not None:
+        loss_keys += ("mean_swap_loss",)
     report = {key: locs[key] for key in loss_keys}
+    report["snapshots"] = {key: float(v) for key, v in snapshots.items()}
     report.update(episode=episode, rewards=list(locs["rewbuffer"]), lengths=list(locs["lenbuffer"]),
                   collection_time=locs["collection_time"], learn_time=locs["learn_time"])
     reports = [None] * world_size if rank == 0 else None
@@ -125,5 +134,28 @@ def gather_training_metrics(locs):
         count = sum(pair[1] for pair in sums_counts)
         if count:
             metrics[key] = sum(pair[0] for pair in sums_counts) / count
+    # Per-terrain stability metrics are cumulative means over completed routes.
+    terrain_keys = {k for r in reports for k in r["snapshots"] if k.endswith("/attempts")}
+    for key in terrain_keys:
+        prefix = key.removesuffix("attempts")
+        samples = [r["snapshots"] for r in reports if key in r["snapshots"]]
+        metrics[key] = sum(row[key] for row in samples)
+        for field in samples[0]:
+            if field.startswith(prefix) and field != key:
+                metrics[field] = sum(row[field] * row[key] for row in samples) / max(1, metrics[key])
+    # Cumulative rates need the latest denominator on each rank, not a mean of ratios.
+    for direction in ("up", "down"):
+        prefix = f"Curriculum/lane/{direction}_"
+        keys = {k for r in reports for k in r["snapshots"] if k.startswith(prefix) and k.endswith("_attempts")}
+        attempts = passed = 0
+        for k in keys:
+            rate = k.removesuffix("_attempts")
+            n = sum(r["snapshots"].get(k, 0) for r in reports)
+            hits = sum(round(r["snapshots"].get(k, 0) * r["snapshots"].get(rate, 0)) for r in reports)
+            metrics[k], metrics[rate] = n, hits / max(1, n)
+            attempts += n
+            passed += hits
+        if keys:
+            metrics[prefix + "pass"] = passed / max(1, attempts)
     merged["ep_infos"] = [metrics] if metrics else []
     return merged

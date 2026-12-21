@@ -32,6 +32,23 @@ def main():
     if history_frames > 1:
         from loco_rl.modules.history_actor_critic import HistoryActorCritic
 
+        expected_output = HistoryActorCritic.velocity_size + HistoryActorCritic.latent_size
+        encoder_weights = [
+            (int(parts[1]), value)
+            for key, value in weights.items()
+            if (parts := key.split("."))[0] == "encoder" and len(parts) == 3 and parts[1].isdigit() and parts[2] == "weight"
+        ]
+        if not encoder_weights:
+            raise ValueError("History checkpoint is missing encoder linear layer weights")
+        encoder_weights.sort(key=lambda item: item[0])
+        if encoder_weights[0][1].shape[1] != input_size:
+            raise ValueError(
+                f"History encoder input dim {encoder_weights[0][1].shape[1]} != expected {input_size}"
+            )
+        if encoder_weights[-1][1].shape[0] != expected_output:
+            raise ValueError(
+                f"History encoder output dim {encoder_weights[-1][1].shape[0]} != expected {expected_output}"
+            )
         policy = HistoryActorCritic(
             input_size, frame_size + HistoryActorCritic.velocity_size, output_size,
             actor_hidden_dims=cfg["actor_hidden_dims"], activation=cfg["activation"],

@@ -68,11 +68,28 @@ bash training/run_distributed.sh --num_envs 2048 --max_iterations 1000 \
   --resume --load_run RUN_DIRECTORY --checkpoint CHECKPOINT.pt
 ```
 
-此入口使用 torchrun，默认继承 `CUDA_VISIBLE_DEVICES` 并使用可见的前两张卡。`--gpus 0,4` 按 `nvidia-smi` 的物理编号明确指定两张卡，优先于继承的设置。进程按 `LOCAL_RANK` 分配设备。`--num_envs` 为每卡数量，比较速度时需保持全局环境数相同。Ctrl+C 终止整个 torchrun 任务。
+此入口使用 torchrun，默认两个进程，可通过 `NPROC_PER_NODE` 指定 GPU 数量；保留 `CUDA_VISIBLE_DEVICES`，由 `LOCAL_RANK` 分配可见设备。不要额外传 `--device` 或 `agent.device`。`--num_envs` 为每卡数量，比较速度时需保持全局环境数相同。Ctrl+C 终止整个 torchrun 任务。
 
-每卡独立采样，更新前同步初始参数、全局优势统计、自适应 KL 学习率和梯度；仅 rank 0 写日志与检查点。双卡恢复从检查点的下一轮开始，原单卡 runner 从保存的迭代号开始。检查点共用回放和导出接口。
+每卡独立采样，更新前同步初始参数、全局优势统计、自适应 KL 学习率和梯度；仅 rank 0 写日志与检查点。单卡与多卡续训现已统一从检查点的下一轮（`iter + 1`）开始，且仅在加载优化器（未传 `--reset_optimizer`）时沿用检查点里的自适应学习率。检查点共用回放和导出接口。
 
 当前双卡支持 AS2W 前馈 ActorCritic、无经验归一化、无 RND / 对称增强及 TensorBoard。双 RTX 3090 的通信、训练、恢复、日志与导出已验收，具体结果见 [双卡记录](experiments/2026-12-08-dual-gpu-ppo.md)。
+
+## 六卡全地形续训
+
+`him-allterrain` 使用独立任务、10×10 m 地形和日志目录；配置、课程与指标说明见 [全地形实验](../experiments/him-allterrain/README.md)。在有可用 NVIDIA 驱动且选定空闲卡后执行：
+
+```bash
+tmux new-session -d -s as2w-allterrain -c "$PWD" \
+  bash -o pipefail -c 'CUDA_VISIBLE_DEVICES=0,1,2,3,4,5 bash training/resume_allterrain_6gpu.sh 2>&1 | tee outputs/allterrain_v2_6gpu.log'
+tmux set-option -t as2w-allterrain remain-on-exit on
+tmux attach -t as2w-allterrain
+```
+
+`training/resume_allterrain_6gpu.sh` 统一委托给 `as2w.py train --exp him-allterrain --gpus 6 ... --reset-optimizer`（默认从 `model_6750.pt` 续训，`experiments/him-allterrain/config.yaml` 为唯一超参来源）。共 6144 个环境，每 250 轮保存一次检查点，日志写入 `logs/rsl_rl/him-allterrain/`。恢复仿真时地形课程从最低级重新开始；可通过 `RESUME_EXP`、`RESUME_RUN`、`RESUME_CKPT`、`RUN_NAME` 环境变量或追加 `as2w.py train` 参数覆盖。已有同名 tmux 会话时使用 attach，Ctrl+B、D 脱离会话后训练继续。
+
+约 15% 的环境固定在平地练习站立，30% 固定练习平地移动，55% 练习复杂地形移动；每卡实际分配为 154/307/563。站立、平地姿态奖励分别约束相应分组；课程仅对复杂地形组做升降级，并按地形/角色/方向分项上报。
+
+`--resume_experiment` 可独立选择来源实验；默认 `--resume` 会恢复全部权重、PPO 优化器、估计器优化器和 `iter + 1`；追加 `--reset_optimizer` 时只加载全部模型与估计器权重，重置优化器动量并使用新配置的初始学习率（当前 `0.0005`）和熵系数（`0.005`）。`--pretrained` 仍表示只加载 actor。
 
 ## 回放与导出
 

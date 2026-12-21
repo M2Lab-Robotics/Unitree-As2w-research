@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from isaaclab.envs import ManagerBasedRLEnvCfg, ViewerCfg
+from isaaclab.envs.mdp import UniformVelocityCommandCfg
+from isaaclab.managers import CurriculumTermCfg, RewardTermCfg, SceneEntityCfg, TerminationTermCfg
 from isaaclab.utils import configclass
 
 from as2w_tasks.assets.as2w import AS2W_CFG as Robot_CFG
+from as2w_tasks.mdp.single_step import SingleStepCrossing, SingleStepCurriculum, single_step_landing_reward
 from .actions_cfg import ActionsCfg
 from .commands_cfg import CommandsCfg
 from .curriculum_cfg import CurriculumCfg
@@ -16,7 +19,7 @@ from .robot_config import (
     BASE_LINK_NAME, CALF_JOINT_NAMES, DEPLOY_CFG, FOOT_LINK_NAME, HIP_JOINT_NAMES,
     JOINT_NAMES, LEG_JOINT_NAMES, THIGH_JOINT_NAMES, WHEEL_JOINT_NAMES,
 )
-from .scene_cfg import STAIRS_TERRAIN_CFG, SceneCfg
+from .scene_cfg import SINGLE_STEP_TERRAIN_CFG, STAIRS_TERRAIN_CFG, SceneCfg
 from .terminations_cfg import TerminationsCfg
 
 
@@ -151,3 +154,55 @@ class StairsHistoryLocomotionPlayEnvCfg(StairsHistoryLocomotionEnvCfg):
         for term in (self.curriculum.command_x_levels, self.curriculum.command_y_levels,
                      self.curriculum.command_z_levels):
             term.params["range_multiplier"] = (1.0, 1.0)
+
+
+@configclass
+class SingleStepHistoryLocomotionEnvCfg(StairsHistoryLocomotionEnvCfg):
+    def _configure_terrain(self):
+        super()._configure_terrain()
+        self.scene.terrain.terrain_generator = SINGLE_STEP_TERRAIN_CFG.copy()
+        self.scene.terrain.max_init_terrain_level = 0
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.episode_length_s = 10.0
+        self.commands.base_velocity = UniformVelocityCommandCfg(
+            asset_name="robot",
+            resampling_time_range=(10.0, 10.0),
+            ranges=UniformVelocityCommandCfg.Ranges(
+                lin_vel_x=(0.20, 0.35), lin_vel_y=(0.0, 0.0), ang_vel_z=(0.0, 0.0),
+            ),
+        )
+        self.events.reset_base.params["pose_range"]["yaw"] = (-0.1, 0.1)
+        self.events.reset_base.params["velocity_range"] = {}
+        self.events.push_robot = None
+        self.events.sustained_push_robot = None
+
+        self.terminations.step_success = TerminationTermCfg(
+            func=SingleStepCrossing,
+            params={
+                "asset_cfg": SceneEntityCfg("robot", body_names=WHEEL_JOINT_NAMES, preserve_order=True),
+                "sensor_cfg": SceneEntityCfg(
+                    "robot_contact_sensor", body_names=WHEEL_JOINT_NAMES, preserve_order=True,
+                ),
+                "wheel_radius": 0.086,
+            },
+        )
+        self.rewards.step_landing = RewardTermCfg(func=single_step_landing_reward, weight=25.0)
+        self.curriculum.command_x_levels = None
+        self.curriculum.command_y_levels = None
+        self.curriculum.command_z_levels = None
+        self.curriculum.terrain_levels = None
+        self.curriculum.single_step = CurriculumTermCfg(func=SingleStepCurriculum, params={"advance": True})
+
+
+@configclass
+class SingleStepHistoryLocomotionPlayEnvCfg(SingleStepHistoryLocomotionEnvCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        _smaller_scene_for_playing(self)
+        self.scene.terrain.terrain_generator.num_cols = 4
+        self.viewer.origin_type = "env"
+        self.viewer.lookat = (0.65, 0.0, 0.15)
+        self.commands.base_velocity.ranges.lin_vel_x = (0.30, 0.30)
+        self.curriculum.single_step.params["advance"] = False

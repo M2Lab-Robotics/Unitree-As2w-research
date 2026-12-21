@@ -10,7 +10,12 @@ def validate_environment(env, config):
     if policy_shape == (HISTORY_FRAMES, frame_size):
         critic_terms = env.observation_manager.active_terms["critic"]
         critic_shape = tuple(env.observation_manager.group_obs_dim["critic"])
-        if critic_terms != config["observations"] + ["base_lin_vel"] or critic_shape != (frame_size + 3,):
+        expected = config["observations"] + ["base_lin_vel"]
+        size = frame_size + 3
+        if critic_terms == expected + ["terrain_state"]:
+            expected = expected + ["terrain_state"]
+            size += 17 * 11 + 8  # scan, four contacts, four wheel clearances
+        if critic_terms != expected or critic_shape != (size,):
             raise ValueError("History critic must append three body-frame velocity components")
     elif policy_shape != (frame_size,):
         raise ValueError(f"Unexpected AS2W policy observation shape: {policy_shape}")

@@ -1,0 +1,8 @@
+task: AS2W-Rough-MLP-v0
+play_task: AS2W-Rough-MLP-Play-v0
+num_envs: 2048
+max_iterations: 8000
+seed: 42
+ppo:
+  learning_rate: 0.001
+  entropy_coef: 0.01

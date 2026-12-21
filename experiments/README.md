@@ -90,12 +90,22 @@ python as2w.py sim policies/v2_flat_him/运行目录名/500 --scene flat --headl
 source .venv-train/bin/activate
 python as2w.py train --exp him-stairs
 python as2w.py train --exp him-stairs --dual --num-envs 2048
-# 按 nvidia-smi 编号选择双卡
-python as2w.py train --exp him-stairs --dual --gpus 0,4 --num-envs 2048
 
 # 将 500 替换为实际保存的检查点编号
 python as2w.py play --exp him-stairs --ckpt 500 --num-envs 4
 python as2w.py export --exp him-stairs --ckpt 500
+```
+
+### 低台阶上楼实验 `him-step`
+
+[实验配置](him-step/config.yaml) 使用 `him-stairs` 的六帧本体观测和 Actor–Critic。机器人从距单级台阶 0.65 m 的位置出发，朝台阶以 0.20–0.35 m/s 直行。初始台阶高 4 cm，通过后逐级提高到 6、8、10 和 12 cm。每个车轮首次越过立面并在上层接地时获得奖励。四轮越阶且至少三轮接地时结束回合并升级，失败时退一级。
+
+机身高度奖励使用机身到当地地面的相对高度，忽略无效射线。TensorBoard 的 `Curriculum/single_step/front_wheels_pass_rate` 和 `Curriculum/single_step/pass_rate` 分别记录已结束回合的累计前轮和四轮通过率。看通过率时一起看 `Curriculum/single_step/terrain_level`，区分首级学会与更高台阶通过。Isaac Lab 回放固定在 4 cm 台阶、0.30 m/s 的前进指令。
+
+```bash
+source .venv-train/bin/activate
+python as2w.py train --exp him-step --num-envs 2048
+python as2w.py play --exp him-step --ckpt 500 --num-envs 4
 ```
 
 ## 4. 需要改代码时从哪里读起
@@ -111,3 +121,39 @@ python as2w.py export --exp him-stairs --ckpt 500
 | 实机控制与 SDK 仿真 | [部署目录](../deploy/README.md) |
 
 本地 AS2W 历史策略沿用本仓库的观测顺序和动作滤波。外部 HIMLoco 策略由其原有清单选择回放方式。实机控制器支持 57 维单帧策略。
+
+### 混合地形直行实验 `him-rough` 和对照组 `mlp-rough`
+
+[六帧盲控](him-rough/config.yaml) 与 [单帧 PPO](mlp-rough/config.yaml) 使用相同的 255 维特权 Critic、动作、奖励、地形和训练预算。六帧策略独立训练速度预测和 32 个原型的双向匹配，跨回合样本不参与估计器更新。导出只需历史编码器和 Actor。
+
+每张卡默认 2048 个环境，双卡共 4096 个。指定物理卡时按服务器的 GPU UUID 选择，双卡脚本继承 CUDA_VISIBLE_DEVICES。
+
+```bash
+source .venv-train/bin/activate
+export CUDA_VISIBLE_DEVICES=$(nvidia-smi -i 0,4 --query-gpu=uuid --format=csv,noheader | paste -sd, -)
+python as2w.py train --exp him-rough --dual
+# 对照实验单独运行
+python as2w.py train --exp mlp-rough --dual
+python as2w.py play --exp him-rough --ckpt 500
+```
+
+地形按平地 15%、粗糙地面 15%、正负坡 10%、离散障碍 10%、宽上阶 20%、窄上阶 15%、下阶 15% 分配。指令为 0.4–0.75 m/s 直行。三级楼梯从 1 cm 升至 16 cm，四轮过末级至少 12 cm 后需要连续 8 个控制步保持稳定并至少三轮支撑。成功升一级，失败降一级。
+
+查看 `Curriculum/lane/up_pass`、`down_pass` 及各高度累计通过率与尝试数，例如 `up_4cm` 和 `up_4cm_attempts`。没有尝试时记录为零。比较策略时使用相同高度和速度，区分上行与下行。估计器损失见 `Loss/velocity_estimation` 和 `Loss/swap`。
+
+### 稳定直行、越阶和停车
+
+[mlp-stable](mlp-stable/config.yaml) 使用现有 C++ 推理入口要求的单帧 57 维输入。[him-stable](him-stable/config.yaml) 使用 342 维历史输入，可在 Isaac Lab 和 Python MuJoCo 回放。两者共享地形、奖励、动作映射和训练用特权 Critic。每卡默认 1024 个环境。
+
+```bash
+source .venv-train/bin/activate
+python as2w.py train --exp mlp-stable
+python as2w.py play --exp mlp-stable --ckpt 500 --num-envs 20
+python training/scripts/eval_stable.py "logs/rsl_rl/mlp-stable/${RUN:?请设置训练目录名 RUN}/model_500.pt" --height-cm 4 --num-envs 80
+```
+
+任务覆盖平地、粗糙面、双向坡面、离散障碍、宽窄上阶及下阶。起步前静置 0.45 秒，巡航指令 0.30–0.50 m/s，在前进 2.45 m 后发出减速停车指令。成功要求连续 0.5 秒姿态、方向、速度、支撑和停车位置达标。连续三次成功才升级，台阶高度 1、2、3、4、6、8 cm，最高级通过后重新采样难度。
+
+TensorBoard 中查看 `Episode_Termination/unstable` 及 `Curriculum/lane/flat/`、`wide_up/`、`narrow_up/` 等各类地形的累计次数、通过率和每回合峰值的均值。固定高度评测脚本每个环境只统计第一回合，输出 `STABLE_EVAL`，记录各地形终止原因和实测最大值。默认速度 0.4 m/s、种子 42。不同高度对应同一课程中各自的坡面和障碍难度。
+
+这些值是仿真训练参数。正式实机验证前还需对具体权重做跨仿真、控制器和硬件验证。任务只训练前进和停车，未覆盖倒退、横移或转弯指令。

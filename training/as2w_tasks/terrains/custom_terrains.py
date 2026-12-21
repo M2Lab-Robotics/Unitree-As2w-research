@@ -1,6 +1,7 @@
 from __future__ import annotations  # 将来类型注解作为字符串处理, 防止循环导入
 
 import numpy as np
+import trimesh
 import scipy.interpolate as interpolate
 from scipy.ndimage import zoom
 from typing import TYPE_CHECKING
@@ -9,6 +10,23 @@ from isaaclab.terrains.height_field.utils import height_field_to_mesh
 
 if TYPE_CHECKING:
     from . import custom_terrains_cfg
+
+
+def single_step_terrain(
+    difficulty: float, cfg: custom_terrains_cfg.SingleStepTerrainCfg
+) -> tuple[list[trimesh.Trimesh], np.ndarray]:
+    """A straight riser facing +X, with a level approach and a full-width upper landing."""
+    length, width = cfg.size
+    start_x = length / 2
+    edge_x = start_x + cfg.step_distance
+    level = min(int(difficulty * len(cfg.step_heights)), len(cfg.step_heights) - 1)
+    height = cfg.step_heights[level]
+    slab_depth = 0.1
+    floor = trimesh.creation.box(extents=(length, width, slab_depth))
+    floor.apply_translation((start_x, width / 2, -slab_depth / 2))
+    landing = trimesh.creation.box(extents=(length - edge_x, width, height))
+    landing.apply_translation(((edge_x + length) / 2, width / 2, height / 2))
+    return [floor, landing], np.array([start_x, width / 2, 0.0])
 
 
 def _perlin_like_noise_2d(
@@ -94,4 +112,20 @@ def perlin_noise_terrain(difficulty: float, cfg: custom_terrains_cfg.HfPerlinNoi
     y_upsampled = np.linspace(0, cfg.size[1] * cfg.horizontal_scale, length_pixels)
     z_upsampled = func(x_upsampled, y_upsampled)
     # round off the interpolated heights to the nearest vertical step
+    if height_step > 0:
+        z_upsampled = np.rint(z_upsampled / height_step) * height_step
     return np.rint(z_upsampled).astype(np.int16)
+
+
+def straight_stairs(difficulty: float, cfg):
+    """Three full-width risers, starting on a level approach at local z=0."""
+    length, width = cfg.size
+    height = cfg.heights[min(int(difficulty * len(cfg.heights)), len(cfg.heights) - 1)]
+    boundaries = [0.] + [length / 2 + cfg.edge + i * cfg.tread for i in range(3)] + [length]
+    meshes = []
+    for i, (left, right) in enumerate(zip(boundaries, boundaries[1:])):
+        top = i * height * cfg.direction
+        slab = trimesh.creation.box(extents=(right - left, width, top + 0.6))
+        slab.apply_translation(((left + right) / 2, width / 2, (top - 0.6) / 2))
+        meshes.append(slab)
+    return meshes, np.array([length / 2, width / 2, 0.])

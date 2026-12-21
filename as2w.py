@@ -34,22 +34,69 @@ def experiment_config(name):
     return cfg
 
 
+def _resolve_checkpoint(exp, ckpt, run=None):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", exp):
+        raise ValueError(f"无效的实验名：{exp}")
+    root = LOGS / exp
+    filename = f"model_{ckpt}.pt"
+    if run:
+        if Path(run).name != run or run == "..":
+            raise ValueError("--run 只接受运行目录名")
+        run_dir = root / run
+    else:
+        matches = sorted(path.parent for path in root.glob(f"*/{filename}"))
+        if len(matches) != 1:
+            names = ", ".join(path.name for path in matches) or "无"
+            raise ValueError(f"{root} 下含 {filename} 的运行目录有 {names}。请核对轮数或用 --run 指定目录")
+        run_dir = matches[0]
+    checkpoint = run_dir / filename
+    if not checkpoint.is_file():
+        raise ValueError(f"找不到 {checkpoint}")
+    return run_dir, checkpoint
+
+
 def train_command(args, cfg):
-    script = "training/run_distributed.sh" if args.dual else "training/run.sh"
+    dual = getattr(args, "dual", False)
+    gpus = getattr(args, "gpus", None)
+    if gpus is not None and gpus < 1:
+        raise ValueError("--gpus 必须为正整数")
+    if dual and gpus is not None and gpus != 2:
+        raise ValueError("--dual 不能与 --gpus (非 2) 同时使用")
+    num_gpus = gpus if gpus is not None else (2 if dual else 1)
+    script = "training/run_distributed.sh" if num_gpus >= 2 else "training/run.sh"
     command = ["bash", script]
-    if args.gpus is not None:
-        if not args.dual:
-            raise ValueError("--gpus 需要与 --dual 一起使用")
-        gpu_ids = args.gpus.split(",")
-        if not re.fullmatch(r"[0-9]+,[0-9]+", args.gpus) or int(gpu_ids[0]) == int(gpu_ids[1]):
-            raise ValueError("--gpus 需要两个不同的 NVIDIA GPU 编号，例如 0,4")
-        command.extend(["--gpus", args.gpus])
+    if num_gpus > 2:
+        command.extend(["--nproc", str(num_gpus)])
     command.extend(["--task", cfg["task"], "--experiment_name", args.exp])
     envs = args.num_envs if args.num_envs is not None else cfg["num_envs"]
     iterations = args.iterations if args.iterations is not None else cfg["max_iterations"]
     if envs < 1 or iterations < 1:
         raise ValueError("环境数和训练轮数必须为正整数")
     command.extend(["--num_envs", str(envs), "--max_iterations", str(iterations), "--seed", str(cfg["seed"])])
+    run_name = getattr(args, "run_name", None)
+    if run_name:
+        command.extend(["--run_name", run_name])
+    ckpt = getattr(args, "ckpt", None)
+    run = getattr(args, "run", None)
+    resume_exp = getattr(args, "resume_exp", None)
+    reset_optimizer = getattr(args, "reset_optimizer", False)
+    pretrained = getattr(args, "pretrained", False)
+    if ckpt is None and (run or resume_exp or reset_optimizer or pretrained):
+        raise ValueError("--run、--resume-exp、--reset-optimizer 和 --pretrained 需要配合 --ckpt 使用")
+    if reset_optimizer and pretrained:
+        raise ValueError("--reset-optimizer 和 --pretrained 不能同时使用")
+    if ckpt is not None:
+        src_exp = resume_exp or args.exp
+        run_dir, checkpoint = _resolve_checkpoint(src_exp, ckpt, run)
+        command.extend([
+            "--resume", "--resume_experiment", src_exp,
+            "--load_run", re.escape(run_dir.name) + "$",
+            "--checkpoint", re.escape(checkpoint.name) + "$",
+        ])
+        if reset_optimizer:
+            command.append("--reset_optimizer")
+        if pretrained:
+            command.append("--pretrained")
     for key, value in cfg.get("ppo", {}).items():
         if not isinstance(key, str) or not key.isidentifier() or type(value) not in (float, int, bool):
             raise ValueError(f"PPO 参数 {key} 应使用数值或布尔值")
@@ -58,21 +105,8 @@ def train_command(args, cfg):
 
 
 def checkpoint_command(args, cfg):
-    root = LOGS / args.exp
-    filename = f"model_{args.ckpt}.pt"
-    if args.run:
-        if Path(args.run).name != args.run or args.run == "..":
-            raise ValueError("--run 只接受运行目录名")
-        run = root / args.run
-    else:
-        matches = sorted(path.parent for path in root.glob(f"*/{filename}"))
-        if len(matches) != 1:
-            names = ", ".join(path.name for path in matches) or "无"
-            raise ValueError(f"{root} 下含 {filename} 的运行目录有 {names}。请核对轮数或用 --run 指定目录")
-        run = matches[0]
-    checkpoint = run / filename
-    if not checkpoint.is_file():
-        raise ValueError(f"找不到 {checkpoint}")
+    run, checkpoint = _resolve_checkpoint(args.exp, args.ckpt, args.run)
+    filename = checkpoint.name
     if args.action == "play":
         # Isaac Lab 用正则表达式匹配运行目录与文件名。
         return [TRAIN_PYTHON, "training/scripts/play.py", "--task", cfg["play_task"],
@@ -114,10 +148,16 @@ def main():
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="列出实验、训练记录和本地策略")
     train = actions.add_parser("train", help="按实验配置训练")
-    train.add_argument("--dual", action="store_true", help="双卡同步 PPO")
-    train.add_argument("--gpus", help="用于双卡训练的两个 nvidia-smi 编号，例如 0,4")
+    train.add_argument("--gpus", type=int, default=None, help="使用 GPU 数量（>=2 时启用多卡同步 PPO）")
+    train.add_argument("--dual", action="store_true", help="双卡同步 PPO（等价于 --gpus 2）")
     train.add_argument("--num-envs", type=int, help="覆盖每卡环境数")
     train.add_argument("--iterations", type=int, help="覆盖训练轮数")
+    train.add_argument("--ckpt", type=int, help="从指定轮数 model_N.pt 续训")
+    train.add_argument("--run", help="续训来源运行目录名")
+    train.add_argument("--resume-exp", help="跨实验续训时的来源实验名，默认同 --exp")
+    train.add_argument("--run-name", help="本次训练运行目录后缀")
+    train.add_argument("--reset-optimizer", action="store_true", help="续训时只加载模型权重，重置优化器状态并使用当前配置学习率")
+    train.add_argument("--pretrained", action="store_true", help="仅加载 actor 权重")
     play = actions.add_parser("play", help="在 Isaac Lab 回放检查点")
     play.add_argument("--num-envs", type=int, default=1, help="并行回放环境数")
     export = actions.add_parser("export", help="导出策略到 policies/实验名/运行目录/轮数")
@@ -160,16 +200,7 @@ def main():
         return
     if args.action != "sim" and not Path(TRAIN_PYTHON).is_file():
         parser.error("缺少 .venv-train，请在训练服务器先运行 bash training/setup_server.sh")
-    env = os.environ.copy()
-    if args.action in {"train", "play"}:
-        host_libs = ROOT / ".deps/host-libs/usr/lib/x86_64-linux-gnu"
-        if host_libs.is_dir():
-            search_path = env.get("LD_LIBRARY_PATH")
-            env["LD_LIBRARY_PATH"] = f"{host_libs}:{search_path}" if search_path else str(host_libs)
-        runtime_dir = ROOT / ".deps/runtime"
-        if runtime_dir.is_dir():
-            env.setdefault("XDG_RUNTIME_DIR", str(runtime_dir))
-    os.execvpe(command[0], command, env)
+    os.execvp(command[0], command)
 
 
 if __name__ == "__main__":

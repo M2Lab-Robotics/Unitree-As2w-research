@@ -43,6 +43,20 @@ STAIRS_TERRAIN_CFG = TerrainGeneratorCfg(
 )
 
 
+_SINGLE_STEP = custom_terrain_gen.SingleStepTerrainCfg()
+SINGLE_STEP_TERRAIN_CFG = TerrainGeneratorCfg(
+    size=(6.0, 4.0),
+    border_width=4.0,
+    num_rows=len(_SINGLE_STEP.step_heights),
+    # Spread the initial rollouts across distinct origins even when all start on row zero.
+    num_cols=64,
+    curriculum=True,
+    color_scheme="height",
+    seed=1,
+    sub_terrains={"single_step": _SINGLE_STEP},
+)
+
+
 @configclass
 class SceneCfg(InteractiveSceneCfg):
     replicate_physics = False

@@ -17,7 +17,7 @@ from loco_rl.algorithms import PPO
 from loco_rl.distributed import assert_synchronized, gather_training_metrics, validate_rollout_settings
 from loco_rl.env import VecEnv
 from loco_rl.modules import ActorCritic, ActorCriticRecurrent, EmpiricalNormalization
-from loco_rl.modules.history_actor_critic import HistoryActorCritic
+from loco_rl.modules.history_actor_critic import HistoryActorCritic, RoughActorCritic
 from loco_rl.utils import store_code_state
 
 
@@ -48,6 +48,7 @@ class OnPolicyRunner:
             "ActorCritic": ActorCritic,
             "ActorCriticRecurrent": ActorCriticRecurrent,
             "HistoryActorCritic": HistoryActorCritic,
+            "RoughActorCritic": RoughActorCritic,
         }
         policy_name = self.policy_cfg.pop("class_name")
         if policy_name not in policy_classes:
@@ -222,6 +223,7 @@ class OnPolicyRunner:
             # Note: we keep arguments here since locals() loads them
             mean_value_loss, mean_surrogate_loss, mean_entropy, mean_rnd_loss, mean_symmetry_loss, mean_value = self.alg.update()
             mean_velocity_loss = self.alg.mean_velocity_loss
+            mean_swap_loss = self.alg.mean_swap_loss
             stop = time.time()
             learn_time = stop - start
             self.current_learning_iteration = it
@@ -266,7 +268,9 @@ class OnPolicyRunner:
         if locs["ep_infos"]:
             for key in locs["ep_infos"][0]:
                 infotensor = torch.tensor([], device=self.device)
-                for ep_info in locs["ep_infos"]:
+                # Cumulative route statistics already include the previous resets.
+                snapshots = key.startswith("Curriculum/lane/") and key.count("/") == 3
+                for ep_info in (locs["ep_infos"][-1:] if snapshots else locs["ep_infos"]):
                     # handle scalar and zero dimensional tensor infos
                     if key not in ep_info:
                         continue
@@ -297,6 +301,8 @@ class OnPolicyRunner:
             self.writer.add_scalar("Loss/symmetry", locs["mean_symmetry_loss"], locs["it"])
         if locs["mean_velocity_loss"] is not None:
             self.writer.add_scalar("Loss/velocity_estimation", locs["mean_velocity_loss"], locs["it"])
+        if locs.get("mean_swap_loss") is not None:
+            self.writer.add_scalar("Loss/swap", locs["mean_swap_loss"], locs["it"])
         self.writer.add_scalar("Loss/value", locs["mean_value"], locs["it"])
 
         # -- Policy
@@ -340,7 +346,12 @@ class OnPolicyRunner:
                             'collection_time']:.3f}s, learning {locs['learn_time']:.3f}s)\n"""
                 f"""{'Value function loss:':>{pad}} {locs['mean_value_loss']:.4f}\n"""
                 f"""{'Surrogate loss:':>{pad}} {locs['mean_surrogate_loss']:.4f}\n"""
+                f"""{'Learning rate:':>{pad}} {self.alg.learning_rate:.6f}\n"""
             )
+            if locs["mean_velocity_loss"] is not None:
+                log_string += f"""{'Velocity est. loss:':>{pad}} {locs['mean_velocity_loss']:.5f}\n"""
+            if locs.get("mean_swap_loss") is not None:
+                log_string += f"""{'Swap loss:':>{pad}} {locs['mean_swap_loss']:.4f}\n"""
 
             # -- For symmetry
             if self.alg.symmetry:
@@ -367,7 +378,12 @@ class OnPolicyRunner:
                             'collection_time']:.3f}s, learning {locs['learn_time']:.3f}s)\n"""
                 f"""{'Value function loss:':>{pad}} {locs['mean_value_loss']:.4f}\n"""
                 f"""{'Surrogate loss:':>{pad}} {locs['mean_surrogate_loss']:.4f}\n"""
+                f"""{'Learning rate:':>{pad}} {self.alg.learning_rate:.6f}\n"""
             )
+            if locs["mean_velocity_loss"] is not None:
+                log_string += f"""{'Velocity est. loss:':>{pad}} {locs['mean_velocity_loss']:.5f}\n"""
+            if locs.get("mean_swap_loss") is not None:
+                log_string += f"""{'Swap loss:':>{pad}} {locs['mean_swap_loss']:.4f}\n"""
             # -- For symmetry
             if self.alg.symmetry:
                 log_string += f"""{'Symmetry loss:':>{pad}} {locs['mean_symmetry_loss']:.4f}\n"""
@@ -398,6 +414,8 @@ class OnPolicyRunner:
             "iter": self.current_learning_iteration,
             "infos": infos,
         }
+        if self.alg.estimator_optimizer is not None:
+            saved_dict["estimator_optimizer"] = self.alg.estimator_optimizer.state_dict()
         if self.distributed:
             saved_dict["distributed"] = {
                 "world_size": self.world_size,
@@ -441,6 +459,8 @@ class OnPolicyRunner:
         if load_optimizer and not pretrained:
             # -- PPO
             self.alg.optimizer.load_state_dict(loaded_dict["optimizer_state_dict"])
+            if self.alg.estimator_optimizer is not None:
+                self.alg.estimator_optimizer.load_state_dict(loaded_dict["estimator_optimizer"])
             # -- RND optimizer if used
             if self.alg.rnd:
                 self.alg.rnd_optimizer.load_state_dict(loaded_dict["rnd_optimizer_state_dict"])
@@ -448,10 +468,10 @@ class OnPolicyRunner:
         if pretrained:
             self.alg.actor_critic.reset_init_std()
         else:
-            self.current_learning_iteration = loaded_dict["iter"]
-            if self.distributed:
-                self.current_learning_iteration += 1
+            self.current_learning_iteration = loaded_dict["iter"] + 1
+            if load_optimizer:
                 self.alg.learning_rate = self.alg.optimizer.param_groups[0]["lr"]
+            if self.distributed:
                 self.tot_timesteps = loaded_dict.get("distributed", {}).get("total_timesteps", 0)
         if self.distributed:
             assert_synchronized(self.alg.actor_critic)

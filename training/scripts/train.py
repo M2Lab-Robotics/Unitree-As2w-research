@@ -45,6 +45,8 @@ if args_cli.video:
     args_cli.enable_cameras = True
 
 # clear out sys.argv for Hydra
+if not any(arg.startswith(("hydra.", "hydra/")) for arg in hydra_args):
+    hydra_args = ["hydra.output_subdir=null", "hydra.run.dir=.", "hydra/job_logging=disabled"] + hydra_args
 sys.argv = [sys.argv[0]] + hydra_args
 
 # Give concurrent Kit processes distinct engine logs (training logs are rank-0 only).
@@ -173,7 +175,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     # save resume path before creating a new log_dir
     if agent_cfg.resume:
         resume_log_root_path = log_root_path
-        if agent_cfg.pretrained:
+        if agent_cfg.pretrained or args_cli.resume_experiment is not None:
             resume_log_root_path = os.path.join("logs", "rsl_rl", agent_cfg.resume_experiment)
             resume_log_root_path = os.path.abspath(resume_log_root_path)
         # get path to previous checkpoint
@@ -186,12 +188,11 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             resume_path = shared[0]
         print(f"[INFO]: Loading model checkpoint from: {resume_path}")
         # Keep the new deployment snapshot faithful to a resumed policy.
-        if args_cli.distributed:
-            saved_contract = load_config(Path(resume_path).parent / "params" / "deploy.yaml")
-            if saved_contract != load_config():
-                raise ValueError("Resume checkpoint deployment contract differs from current AS2W configuration")
+        saved_contract = load_config(Path(resume_path).parent / "params" / "deploy.yaml")
+        if saved_contract != load_config():
+            raise ValueError("Resume checkpoint deployment contract differs from current AS2W configuration")
         # load previously trained model
-        runner.load(resume_path, pretrained=agent_cfg.pretrained)
+        runner.load(resume_path, load_optimizer=not args_cli.reset_optimizer, pretrained=agent_cfg.pretrained)
 
     # dump the configuration into log-directory
     if rank == 0:

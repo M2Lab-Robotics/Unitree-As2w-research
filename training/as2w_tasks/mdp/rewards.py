@@ -173,18 +173,13 @@ def custom_base_height_l2(
     asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
     sensor_cfg: SceneEntityCfg | None = None,
 ) -> torch.Tensor:
-    # extract the used quantities (to enable type-hinting)
+    """Penalize terrain-relative base height error, with bounds applied after subtraction."""
     asset: RigidObject = env.scene[asset_cfg.name]
+    base_z = asset.data.root_pos_w[:, 2]
     if sensor_cfg is not None:
-        sensor: RayCaster = env.scene[sensor_cfg.name]
-        # Adjust the target height using the sensor data
-        base_ray_hits_w = sensor.data.ray_hits_w[..., 2]
-        # Clamp base_ray_hits_w to avoid NaN and Inf (including -Inf/Inf) before usage
-        base_ray_hits_w = torch.nan_to_num(base_ray_hits_w, nan=0.0, posinf=terrain_height_threshold[1], neginf=terrain_height_threshold[0])
-        base_ray_hits_w = torch.clamp(base_ray_hits_w, min=terrain_height_threshold[0], max=terrain_height_threshold[1])
-        adjusted_target_height = target_height + torch.mean(base_ray_hits_w, dim=1)
-    else:
-        # Use the provided target height directly for flat terrain
-        adjusted_target_height = target_height
-    # Compute the L2 squared penalty
-    return torch.square(asset.data.root_pos_w[:, 2] - adjusted_target_height)
+        sensor = env.scene[sensor_cfg.name]
+        error = base_z[:, None] - sensor.data.ray_hits_w[..., 2] - target_height
+        valid = torch.isfinite(error)
+        error = torch.where(valid, error.clamp(*terrain_height_threshold), 0.0)
+        return (error.sum(dim=1) / valid.sum(dim=1).clamp_min(1)).square()
+    return (base_z - target_height).square()

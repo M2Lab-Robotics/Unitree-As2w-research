@@ -49,8 +49,8 @@ class PPO:
         rnd_cfg: dict | None = None,
         # Symmetry parameters
         symmetry_cfg: dict | None = None,
-        clip_value_min: float | None = -5.0,
-        clip_value_max: float | None = 10.0,
+        clip_value_min: float | None = None,
+        clip_value_max: float | None = None,
         *,
         distributed: bool = False,
     ):
@@ -104,7 +104,16 @@ class PPO:
         if self.distributed:
             broadcast_module(self.actor_critic)
         # Create optimizer
-        self.optimizer = optim.Adam(self.actor_critic.parameters(), lr=learning_rate)
+        self.estimator_optimizer = None
+        self.mean_swap_loss = None
+        if hasattr(self.actor_critic, "estimator_modules"):
+            self.estimator = self.actor_critic.estimator_modules()
+            self.estimator_optimizer = optim.Adam(self.estimator.parameters(), lr=1e-3)
+            excluded = set(self.estimator.parameters())
+            self.policy_parameters = [p for p in self.actor_critic.parameters() if p not in excluded]
+        else:
+            self.policy_parameters = list(self.actor_critic.parameters())
+        self.optimizer = optim.Adam(self.policy_parameters, lr=learning_rate)
         # Create rollout storage
         self.storage: RolloutStorage = None  # type: ignore
         self.transition = RolloutStorage.Transition()
@@ -184,6 +193,9 @@ class PPO:
                 self.transition.values * infos["time_outs"].unsqueeze(1).to(self.device), 1
             )
 
+        if self.estimator_optimizer is not None:
+            state_dim = getattr(self.actor_critic, "target_state_size", 60)
+            self.last_next_state = infos["observations"]["critic"][:, :state_dim].to(self.device).clone()
         # Record the transition
         self.storage.add_transitions(self.transition)
         self.transition.clear()
@@ -198,6 +210,30 @@ class PPO:
         )
         if self.distributed and normalize_rollout:
             self.storage.advantages.copy_(global_standardize(self.storage.advantages))
+
+    def _fit_estimator(self):
+        # Rollouts are time-major. Never pair the last frame of an episode with a reset.
+        storage = self.storage
+        history = storage.observations.flatten(0, 1)
+        state_dim = getattr(self.actor_critic, "target_state_size", 60)
+        states = torch.cat((storage.privileged_observations[1:, :, :state_dim],
+                            self.last_next_state.unsqueeze(0))).flatten(0, 1)
+        valid = (~storage.dones.flatten().bool()).nonzero().flatten()
+        total = history.new_zeros(2)
+        # Fixed collective count on both ranks, even when their reset counts differ.
+        for indices in torch.tensor_split(valid[torch.randperm(valid.numel(), device=self.device)],
+                                          self.num_mini_batches):
+            self.estimator_optimizer.zero_grad(set_to_none=True)
+            if indices.numel():
+                losses = torch.stack(self.actor_critic.estimator_losses(history[indices], states[indices]))
+                losses.sum().backward()
+                total += losses.detach()
+            if self.distributed:
+                average_gradients(self.estimator)
+            nn.utils.clip_grad_norm_(self.estimator.parameters(), 10.0)
+            self.estimator_optimizer.step()
+        self.estimator_optimizer.zero_grad(set_to_none=True)
+        self.mean_velocity_loss, self.mean_swap_loss = (total / self.num_mini_batches).tolist()
 
     def update(self):  # noqa: C901
         mean_value_loss = 0
@@ -415,8 +451,8 @@ class PPO:
             self.optimizer.zero_grad()
             loss.backward()
             if self.distributed:
-                average_gradients(self.actor_critic)
-            nn.utils.clip_grad_norm_(self.actor_critic.parameters(), self.max_grad_norm)
+                average_gradients(self.policy_parameters)
+            nn.utils.clip_grad_norm_(self.policy_parameters, self.max_grad_norm)
             self.optimizer.step()
             # -- For RND
             if self.rnd_optimizer:
@@ -452,6 +488,8 @@ class PPO:
             mean_symmetry_loss /= num_updates
 
         mean_value /= num_updates
+        if self.estimator_optimizer is not None:
+            self._fit_estimator()
         # -- Clear the storage
         self.storage.clear()
 

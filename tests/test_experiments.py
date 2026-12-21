@@ -9,7 +9,7 @@ from training.scripts.cli_args import add_rsl_rl_args, update_rsl_rl_cfg
 
 
 def test_training_label_reaches_runner_and_cli_overrides_yaml():
-    args = Namespace(exp="v1_flat_mlp", dual=True, gpus=None, num_envs=8, iterations=2)
+    args = Namespace(exp="v1_flat_mlp", dual=True, num_envs=8, iterations=2)
     command = as2w.train_command(args, as2w.experiment_config(args.exp))
     assert command[1] == "training/run_distributed.sh"
     assert command[command.index("--num_envs") + 1] == "8"
@@ -20,15 +20,6 @@ def test_training_label_reaches_runner_and_cli_overrides_yaml():
     overrides, _ = parser.parse_known_args(command[2:])
     agent = update_rsl_rl_cfg(Namespace(experiment_name="as2w_flat", logger="tensorboard"), overrides)
     assert agent.experiment_name == args.exp
-
-    args.gpus = "0,4"
-    selected = as2w.train_command(args, as2w.experiment_config(args.exp))
-    assert selected[2:4] == ["--gpus", "0,4"]
-    assert selected[4:] == command[2:]
-
-    args.gpus = "0,0"
-    with pytest.raises(ValueError, match="两个不同"):
-        as2w.train_command(args, as2w.experiment_config(args.exp))
 
 
 def test_same_checkpoint_number_requires_explicit_run(tmp_path, monkeypatch):
@@ -45,3 +36,37 @@ def test_same_checkpoint_number_requires_explicit_run(tmp_path, monkeypatch):
     command = as2w.checkpoint_command(args, cfg)
     assert Path(command[2]) == tmp_path / args.exp / "evening/model_500.pt"
     assert command[-1] == "policies/v1_flat_mlp/evening/500/policy.onnx"
+
+
+def test_train_supports_multi_gpu_resume_and_rejects_conflicts(tmp_path, monkeypatch):
+    monkeypatch.setattr(as2w, "LOGS", tmp_path)
+    run = tmp_path / "him-stable" / "2026-12-19_run"
+    run.mkdir(parents=True)
+    (run / "model_3999.pt").touch()
+    cfg = as2w.experiment_config("him-allterrain")
+    args = Namespace(
+        exp="him-allterrain", dual=False, gpus=6, num_envs=None, iterations=None,
+        ckpt=3999, run="2026-12-19_run", resume_exp="him-stable",
+        reset_optimizer=True, pretrained=False, run_name="v2_6gpu",
+    )
+    command = as2w.train_command(args, cfg)
+    assert command[:4] == ["bash", "training/run_distributed.sh", "--nproc", "6"]
+    assert "--resume" in command
+    assert command[command.index("--resume_experiment") + 1] == "him-stable"
+    assert command[command.index("--load_run") + 1] == r"2026\-12\-19_run$"
+    assert command[command.index("--checkpoint") + 1] == r"model_3999\.pt$"
+    assert "--reset_optimizer" in command
+    assert command[command.index("--run_name") + 1] == "v2_6gpu"
+    assert "agent.algorithm.entropy_coef=0.005" in command
+
+    with pytest.raises(ValueError, match="--ckpt"):
+        as2w.train_command(Namespace(exp="him-allterrain", dual=False, gpus=2, num_envs=None,
+                                     iterations=None, reset_optimizer=True), cfg)
+    with pytest.raises(ValueError, match="--dual"):
+        as2w.train_command(Namespace(exp="him-allterrain", dual=True, gpus=6, num_envs=None,
+                                     iterations=None), cfg)
+    with pytest.raises(ValueError, match="--pretrained"):
+        as2w.train_command(Namespace(exp="him-allterrain", dual=False, gpus=1, num_envs=None,
+                                     iterations=None, ckpt=3999, run="2026-12-19_run",
+                                     resume_exp="him-stable", reset_optimizer=True,
+                                     pretrained=True), cfg)

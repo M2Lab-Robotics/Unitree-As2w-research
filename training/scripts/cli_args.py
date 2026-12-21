@@ -23,7 +23,10 @@ def add_rsl_rl_args(parser: argparse.ArgumentParser):
     # -- load arguments
     arg_group.add_argument("--resume", action="store_true", default=False, help="Whether to resume from a checkpoint.")
     arg_group.add_argument("--pretrained", action="store_true", default=False, help="Whether to load a pretrained model.")
-    arg_group.add_argument("--resume_experiment", type=str, default=None, help="Name of the experiment folder to resume from.")
+    arg_group.add_argument("--reset_optimizer", action="store_true", default=False,
+                          help="Load full model weights from checkpoint without restoring optimizer state or previous learning rate.")
+    arg_group.add_argument("--resume_experiment", type=str, default=None,
+                          help="Source experiment folder; --resume restores the full model and optimizer unless --pretrained is set.")
     arg_group.add_argument("--load_run", type=str, default=None, help="Name of the run folder to resume from.")
     arg_group.add_argument("--checkpoint", type=str, default=None, help="Checkpoint file to resume from.")
     # -- logger arguments

@@ -67,7 +67,7 @@ def test_engine_guard_resolves_native_order_and_rejects_observation_swap(reorder
 
 
 def test_simplified_collisions_have_zero_self_penetration_in_working_poses():
-    import mujoco
+    mujoco = pytest.importorskip("mujoco")
     cfg = load_config()
     model = mujoco.MjModel.from_xml_path(str((ROOT / "as2w_model/plane_terrain.xml").resolve()))
     data = mujoco.MjData(model)
@@ -86,7 +86,7 @@ def test_simplified_collisions_have_zero_self_penetration_in_working_poses():
 
 
 def test_front_shoulders_clear_head_across_full_hip_limits():
-    import mujoco
+    mujoco = pytest.importorskip("mujoco")
     model = mujoco.MjModel.from_xml_path(str((ROOT / "as2w_model/as2w.xml").resolve()))
     data = mujoco.MjData(model)
     base_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "base_link")

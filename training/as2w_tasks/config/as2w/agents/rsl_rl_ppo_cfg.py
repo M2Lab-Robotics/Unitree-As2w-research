@@ -46,3 +46,22 @@ class HistoryLocomotionPPORunnerCfg(LocomotionPPORunnerCfg):
 @configclass
 class StairsHistoryLocomotionPPORunnerCfg(HistoryLocomotionPPORunnerCfg):
     experiment_name = "him-stairs"
+
+
+@configclass
+class SingleStepHistoryLocomotionPPORunnerCfg(HistoryLocomotionPPORunnerCfg):
+    experiment_name = "him-step"
+
+
+@configclass
+class RoughRunnerCfg(LocomotionPPORunnerCfg):
+    policy = _POLICY_CFG.replace(class_name="RoughActorCritic")
+    experiment_name = "him-rough"
+
+
+@configclass
+class AllTerrainRunnerCfg(RoughRunnerCfg):
+    experiment_name = "him-allterrain"
+    max_iterations = 4000
+    save_interval = 250
+    algorithm = LocomotionPPORunnerCfg().algorithm.replace(learning_rate=0.0005, entropy_coef=0.005)
