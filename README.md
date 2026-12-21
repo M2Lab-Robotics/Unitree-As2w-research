@@ -51,7 +51,7 @@ python as2w.py train --exp v1_flat_mlp --num-envs 8 --iterations 1
 python as2w.py list
 ```
 
-完整训练、双卡参数、检查点选择和策略导出见 [实验操作示例](experiments/README.md)。在本地环境用 `python as2w.py --dry-run train --exp v1_flat_mlp` 也可以查看训练命令。
+完整训练、多卡与续训参数（`--gpus`、`--ckpt`、`--reset-optimizer`）、检查点选择和策略导出见 [实验操作示例](experiments/README.md)。在本地环境用 `python as2w.py --dry-run train --exp v1_flat_mlp` 也可以查看训练命令。
 
 ## 项目结构
 
@@ -61,9 +61,9 @@ python as2w.py list
 | `experiments/` | 每个实验一份配置，目录名就是实验名 |
 | `logs/rsl_rl/` | 每次训练的检查点和参数快照 |
 | `policies/`、`exports/` | 新实验导出的策略、已有及外部策略 |
-| `training/as2w_tasks/` | AS2W 资产、平地任务、观测、动作与奖励 |
-| `training/loco_rl/` | 单卡和双卡共用的 PPO、Runner、网络与存储 |
-| `training/scripts/` | 训练、回放、导出、资源与算法检查 |
+| `training/as2w_tasks/` | AS2W 资产、平地/单台阶/混合地形/稳定越阶/全地形任务、观测、动作与奖励 |
+| `training/loco_rl/` | 单卡和多卡共用的 PPO、Runner、单帧/历史网络与存储 |
+| `training/scripts/` | 训练、回放、导出、基准评测（`eval_stable.py` / `eval_allterrain.py`）、资源与算法检查 |
 | `as2w_model/` | 厂家原始 `as2w_real.urdf`、仿真 `as2w_sim.urdf`、MJCF 与网格 |
 | `deploy/` | C++ 实机控制器、遥控切换守护、共用配置与 Python 参考实现，见 [部署目录](deploy/README.md) |
 | `simulation/` | MuJoCo 策略验证、Python / C++ DDS 仿真桥 |

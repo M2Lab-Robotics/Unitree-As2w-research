@@ -2,7 +2,7 @@
 
 ## 从一次实验读懂代码
 
-1. [as2w.py](../as2w.py) 读取 [实验配置](../experiments/README.md)，把参数传给单卡或双卡训练脚本。
+1. [as2w.py](../as2w.py) 读取 [实验配置](../experiments/README.md)，把多卡（`--gpus N`）与续训参数传给单卡或多卡训练脚本，并在 `train / play` 时自动注入 `.deps/host-libs` 与 `.deps/runtime`。
 2. [train.py](../training/scripts/train.py) 创建 Isaac Lab 环境、选择 PPO runner，按实验名保存运行记录和配置快照。
 3. [export_policy.py](../training/scripts/export_policy.py) 使用训练网络定义和本次快照，生成同一目录下的 ONNX、YAML、JSON。
 4. [MuJoCo 主循环](../simulation/runner.py) 负责场景、物理步和键盘。策略提供 `step` 生成关节目标，`reset` 清空策略状态。单帧和外部 HIMLoco 各用自己的推理入口。
@@ -25,7 +25,8 @@
 ## 明确的适配
 
 - 将 LocoWheeledLegged 的任务包改为本地 `as2w_tasks`，保留 `loco_rl` 算法实现与文件原有版权声明。
-- 单卡与双卡使用 `training/loco_rl/` 中同一个 Runner 和 PPO。双卡启动时启用跨进程统计、梯度同步和日志汇总，实现位于 `training/loco_rl/distributed.py`。
+- 单卡与多卡使用 `training/loco_rl/` 中同一个 Runner 和 PPO；多卡（`--gpus N` / `--nproc N`）启用跨进程统计、梯度同步和日志汇总，实现位于 `training/loco_rl/distributed.py`。`PPO` 默认取消 Critic 硬截断，单/多卡 `load()` 统一从 `iter + 1` 续训并支持 `--reset_optimizer`。
+- 在 57 维无历史 MLP 基线之外，阶段性实验新增了六帧历史编码网络 `HistoryActorCritic` 与独立优化估计器的 `RoughActorCritic`（支持 Isaac Lab 与 Python MuJoCo 回放）；实机 `deploy/` C++ 部署链路仍保持已验证的 57 维单帧 MLP 契约。
 - Go2W 模型引用改为厂家 AS2W URDF，关节名去除 `_joint` 后缀，机身名改为 `base_link`。
 - 基线采用 57 维无历史观测、16 维动作；没有直接沿用 LocoWheeledLegged 的多帧观测。其旧检查点不能直接用于此基线。
 - 采用平地任务与 TensorBoard 日志；当前域随机化和执行器延迟范围以 `docs/training.md` 和任务配置为准。

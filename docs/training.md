@@ -9,6 +9,7 @@
 | 要改什么 | 文件 |
 |---|---|
 | 组装平地任务、设定物理步长、配置回放 | [locomotion_env_cfg.py](../training/as2w_tasks/config/as2w/locomotion_env_cfg.py) |
+| 混合地形、稳定越阶与全地形任务配置 | [rough_cfg.py](../training/as2w_tasks/config/as2w/rough_cfg.py)、[stable_cfg.py](../training/as2w_tasks/config/as2w/stable_cfg.py)、[all_terrain_cfg.py](../training/as2w_tasks/config/as2w/all_terrain_cfg.py) |
 | 地形、机器人和传感器 | [scene_cfg.py](../training/as2w_tasks/config/as2w/scene_cfg.py) |
 | 观测顺序与噪声 | [observations_cfg.py](../training/as2w_tasks/config/as2w/observations_cfg.py) |
 | 腿位置与轮速度的动作映射 | [actions_cfg.py](../training/as2w_tasks/config/as2w/actions_cfg.py) |
@@ -16,7 +17,7 @@
 | 域随机化、复位与推扰 | [randomization_cfg.py](../training/as2w_tasks/config/as2w/randomization_cfg.py) |
 | 速度指令与课程 | [commands_cfg.py](../training/as2w_tasks/config/as2w/commands_cfg.py)、[curriculum_cfg.py](../training/as2w_tasks/config/as2w/curriculum_cfg.py) |
 | 提前结束回合的条件 | [terminations_cfg.py](../training/as2w_tasks/config/as2w/terminations_cfg.py) |
-| 网络结构与 PPO 默认参数 | [actor_critic.py](../training/loco_rl/modules/actor_critic.py)、[rsl_rl_ppo_cfg.py](../training/as2w_tasks/config/as2w/agents/rsl_rl_ppo_cfg.py) |
+| 网络结构与 PPO 默认参数 | [actor_critic.py](../training/loco_rl/modules/actor_critic.py)、[history_actor_critic.py](../training/loco_rl/modules/history_actor_critic.py)、[rsl_rl_ppo_cfg.py](../training/as2w_tasks/config/as2w/agents/rsl_rl_ppo_cfg.py) |
 | rollout、PPO 更新与跨进程同步 | [on_policy_runner.py](../training/loco_rl/runners/on_policy_runner.py)、[ppo.py](../training/loco_rl/algorithms/ppo.py)、[distributed.py](../training/loco_rl/distributed.py) |
 
 `training/as2w_tasks/mdp/` 放的是奖励、观测等函数的实现，`training/as2w_tasks/config/as2w/` 决定任务启用哪些函数以及传什么参数。
@@ -57,22 +58,22 @@ bash training/run.sh --num_envs 4096 --max_iterations 1000 \
 
 日志、检查点和 `params/` 配置快照保存在 `logs/rsl_rl/as2w_flat/`。`--max_iterations` 表示本次训练轮数；恢复时重建仿真环境，不恢复机器人状态或随机数序列。
 
-## 双卡
+## 多卡同步训练
 
 ```bash
 # 每卡 8 个环境、2 次真实 Isaac/PPO 更新
 bash training/run_distributed.sh --check-only
-# 每卡 2048，共 4096 个环境
-bash training/run_distributed.sh --num_envs 2048 --max_iterations 4000 --run_name dual_gpu_flat
-bash training/run_distributed.sh --num_envs 2048 --max_iterations 1000 \
+# 每卡 2048，共 4096 个环境（--nproc N 优先于 NPROC_PER_NODE）
+bash training/run_distributed.sh --nproc 2 --num_envs 2048 --max_iterations 4000 --run_name dual_gpu_flat
+bash training/run_distributed.sh --nproc 2 --num_envs 2048 --max_iterations 1000 \
   --resume --load_run RUN_DIRECTORY --checkpoint CHECKPOINT.pt
 ```
 
-此入口使用 torchrun，默认两个进程，可通过 `NPROC_PER_NODE` 指定 GPU 数量；保留 `CUDA_VISIBLE_DEVICES`，由 `LOCAL_RANK` 分配可见设备。不要额外传 `--device` 或 `agent.device`。`--num_envs` 为每卡数量，比较速度时需保持全局环境数相同。Ctrl+C 终止整个 torchrun 任务。
+此入口使用 torchrun，默认两个进程，可通过前置 `--nproc N`（推荐，由 `as2w.py --gpus N` 自动传递）或 `NPROC_PER_NODE` 指定 GPU 数量；保留 `CUDA_VISIBLE_DEVICES`，由 `LOCAL_RANK` 分配可见设备。`as2w.py`（`train / play`）、`training/run.sh` 和 `training/run_distributed.sh` 均会自动非重复注入 `.deps/host-libs/usr/lib/x86_64-linux-gnu`（`LD_LIBRARY_PATH`）与 `.deps/runtime`（`XDG_RUNTIME_DIR`），确保 `libGLU.so.1` 等依赖可用。不要额外传 `--device` 或 `agent.device`。`--num_envs` 为每卡数量，比较速度时需保持全局环境数相同。Ctrl+C 终止整个 torchrun 任务。
 
-每卡独立采样，更新前同步初始参数、全局优势统计、自适应 KL 学习率和梯度；仅 rank 0 写日志与检查点。单卡与多卡续训现已统一从检查点的下一轮（`iter + 1`）开始，且仅在加载优化器（未传 `--reset_optimizer`）时沿用检查点里的自适应学习率。检查点共用回放和导出接口。
+每卡独立采样，更新前同步初始参数、全局优势统计、自适应 KL 学习率和策略梯度（`RoughActorCritic` 模式下不再对零梯度估计器参数做多余 NCCL 同步）；`PPO` 默认关闭 Critic 价值硬截断（`clip_value_min/max=None`）；仅 rank 0 写日志与检查点，终端会同步打印 `Learning rate`、`Velocity est. loss` 与 `Swap loss`。单卡与多卡续训现已统一从检查点的下一轮（`iter + 1`）开始，且仅在加载优化器（未传 `--reset_optimizer`）时沿用检查点里的自适应学习率。检查点共用回放和导出接口。
 
-当前双卡支持 AS2W 前馈 ActorCritic、无经验归一化、无 RND / 对称增强及 TensorBoard。双 RTX 3090 的通信、训练、恢复、日志与导出已验收，具体结果见 [双卡记录](experiments/2026-12-08-dual-gpu-ppo.md)。
+当前多卡支持 AS2W 前馈 ActorCritic / HistoryActorCritic / RoughActorCritic、无经验归一化、无 RND / 对称增强及 TensorBoard。双 RTX 3090 的通信、训练、恢复、日志与导出已验收，具体结果见 [双卡记录](experiments/2026-12-08-dual-gpu-ppo.md)。
 
 ## 六卡全地形续训
 
@@ -87,7 +88,7 @@ tmux attach -t as2w-allterrain
 
 `training/resume_allterrain_6gpu.sh` 统一委托给 `as2w.py train --exp him-allterrain --gpus 6 ... --reset-optimizer`（默认从 `model_6750.pt` 续训，`experiments/him-allterrain/config.yaml` 为唯一超参来源）。共 6144 个环境，每 250 轮保存一次检查点，日志写入 `logs/rsl_rl/him-allterrain/`。恢复仿真时地形课程从最低级重新开始；可通过 `RESUME_EXP`、`RESUME_RUN`、`RESUME_CKPT`、`RUN_NAME` 环境变量或追加 `as2w.py train` 参数覆盖。已有同名 tmux 会话时使用 attach，Ctrl+B、D 脱离会话后训练继续。
 
-约 15% 的环境固定在平地练习站立，30% 固定练习平地移动，55% 练习复杂地形移动；每卡实际分配为 154/307/563。站立、平地姿态奖励分别约束相应分组；课程仅对复杂地形组做升降级，并按地形/角色/方向分项上报。
+约 15% 的环境固定在平地练习站立，30% 固定练习平地移动，55% 练习复杂地形移动；每卡实际分配为 154/307/563。站立、平地姿态奖励分别约束相应分组；课程仅对复杂地形组做升降级，并按地形、角色和每步真实指令模式（含 `tracking/stop`）分项上报。`AS2W-AllTerrain-HIM-Play-v0` 将 `standing_fraction` 设为 `0.0`，保证默认单环境回放也能接收到移动指令。对比新旧检查点时请使用固定难度、固定五组指令与相同种子的 `training/scripts/eval_allterrain.py`。
 
 `--resume_experiment` 可独立选择来源实验；默认 `--resume` 会恢复全部权重、PPO 优化器、估计器优化器和 `iter + 1`；追加 `--reset_optimizer` 时只加载全部模型与估计器权重，重置优化器动量并使用新配置的初始学习率（当前 `0.0005`）和熵系数（`0.005`）。`--pretrained` 仍表示只加载 actor。
 

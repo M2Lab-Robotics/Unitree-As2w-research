@@ -17,12 +17,13 @@ policies/v1_flat_mlp/<运行目录>/500/                导出后生成
 
 ## 1. 从平地基线开始
 
-在仓库根目录激活训练环境。以下单卡、双卡命令任选一条。双卡配置中每张卡有 2048 个环境，合计 4096 个。
+在仓库根目录激活训练环境。以下单卡、双卡或多卡命令任选一条。双卡配置中每张卡有 2048 个环境，合计 4096 个。`--dual` 等价于 `--gpus 2`，任意多卡数量用 `--gpus N`（会自动向 `run_distributed.sh` 显式传 `--nproc N`，避免被环境变量 `NPROC_PER_NODE` 覆盖）。续训与微调统一使用 `--ckpt`、`--run`、`--resume-exp`、`--reset-optimizer`、`--pretrained` 和 `--run-name`。
 
 ```bash
 source .venv-train/bin/activate
 python as2w.py train --exp v1_flat_mlp
 python as2w.py train --exp v1_flat_mlp --dual --num-envs 2048
+python as2w.py train --exp him-allterrain --gpus 6 --ckpt 6750 --run <RUN> --reset-optimizer
 ```
 
 [基线配置](v1_flat_mlp/config.yaml) 对应现有 AS2W 平地任务、单帧 MLP 和 PPO。默认 4000 轮用于新实验。历史权重的训练条件以各次记录和参数快照为准。命令行的 `--iterations` 和 `--num-envs` 优先于 YAML。省略的 PPO 参数取自 [算法默认配置](../training/as2w_tasks/config/as2w/agents/rsl_rl_ppo_cfg.py)。
@@ -157,3 +158,20 @@ python training/scripts/eval_stable.py "logs/rsl_rl/mlp-stable/${RUN:?请设置�
 TensorBoard 中查看 `Episode_Termination/unstable` 及 `Curriculum/lane/flat/`、`wide_up/`、`narrow_up/` 等各类地形的累计次数、通过率和每回合峰值的均值。固定高度评测脚本每个环境只统计第一回合，输出 `STABLE_EVAL`，记录各地形终止原因和实测最大值。默认速度 0.4 m/s、种子 42。不同高度对应同一课程中各自的坡面和障碍难度。
 
 这些值是仿真训练参数。正式实机验证前还需对具体权重做跨仿真、控制器和硬件验证。任务只训练前进和停车，未覆盖倒退、横移或转弯指令。
+
+### 全地形全向移动续训 `him-allterrain`
+
+[实验配置](him-allterrain/config.yaml) 与 [详细说明](him-allterrain/README.md) 覆盖平地（15% 站立 + 30% 平地移动）、随机起伏、正/反坡面、离散障碍及宽/窄连续楼梯（10×10 m 地形块，8 级难度）。课程只对复杂地形组做升降级，按每步真实 `command_mode` 累计前进、倒退、横移、转向、混合和停稳六个模式的跟踪分。
+
+`AS2W-AllTerrain-HIM-Play-v0` 将 `standing_fraction` 设为 `0.0`，避免默认单环境回放停在站立组。对比新旧检查点时使用固定地形、固定五组指令与相同种子的基准评估脚本：
+
+```bash
+source .venv-train/bin/activate
+python as2w.py --dry-run train --exp him-allterrain --gpus 6 \
+  --ckpt 6750 --run <RUN> --reset-optimizer --run-name v2_from6750
+python as2w.py play --exp him-allterrain --ckpt 6750 --run <RUN>
+CUDA_VISIBLE_DEVICES=<空闲卡号> .venv-train/bin/python training/scripts/eval_allterrain.py \
+  logs/rsl_rl/him-allterrain/<RUN>/model_6750.pt --level 2 --num-envs 40 --seed 42
+```
+
+注：六帧 HIM 策略目前仅支持 Isaac Lab 与 Python MuJoCo 回放；实机 `deploy/` 链路保持 57 维单帧 MLP 契约，避免探索期反复改动部署代码。
