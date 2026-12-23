@@ -4,6 +4,8 @@ from . import locomotion_env_cfg
 from .agents import rsl_rl_ppo_cfg
 
 for name, env_class, agent_class in [
+    ("AS2W-AllTerrain-CTS-v0", all_terrain_cfg.AllTerrainEnvCfg, rsl_rl_ppo_cfg.AllTerrainCTSRunnerCfg),
+    ("AS2W-AllTerrain-CTS-Play-v0", all_terrain_cfg.AllTerrainPlayEnvCfg, rsl_rl_ppo_cfg.AllTerrainCTSRunnerCfg),
     ("AS2W-AllTerrain-HIM-v0", all_terrain_cfg.AllTerrainEnvCfg, rsl_rl_ppo_cfg.AllTerrainRunnerCfg),
     ("AS2W-AllTerrain-HIM-Play-v0", all_terrain_cfg.AllTerrainPlayEnvCfg, rsl_rl_ppo_cfg.AllTerrainRunnerCfg),
     ("AS2W-Stable-HIM-v0", stable_cfg.StableEnvCfg, rsl_rl_ppo_cfg.RoughRunnerCfg),

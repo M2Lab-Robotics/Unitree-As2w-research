@@ -42,6 +42,8 @@ class RolloutStorage:
         self.device = device
         self.num_transitions_per_env = num_transitions_per_env
         self.num_envs = num_envs
+        # CTS roles are fixed across resets. Index the same mask for every time slice.
+        self.teacher_mask = None
         self.obs_shape = obs_shape
         self.privileged_obs_shape = privileged_obs_shape
         self.rnd_state_shape = rnd_state_shape
@@ -237,10 +239,14 @@ class RolloutStorage:
                     rnd_state_batch = None
 
                 # Yield the mini-batch
-                yield obs_batch, critic_observations_batch, actions_batch, target_values_batch, advantages_batch, returns_batch, old_actions_log_prob_batch, old_mu_batch, old_sigma_batch, (
-                    None,
-                    None,
-                ), None, rnd_state_batch
+                batch = (
+                    obs_batch, critic_observations_batch, actions_batch, target_values_batch,
+                    advantages_batch, returns_batch, old_actions_log_prob_batch, old_mu_batch,
+                    old_sigma_batch, (None, None), None, rnd_state_batch,
+                )
+                if self.teacher_mask is not None:
+                    batch += (self.teacher_mask[batch_idx % self.num_envs],)
+                yield batch
 
     # for RNNs only
     def recurrent_mini_batch_generator(self, num_mini_batches, num_epochs=8):

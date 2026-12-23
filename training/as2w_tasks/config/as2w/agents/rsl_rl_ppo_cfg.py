@@ -65,3 +65,18 @@ class AllTerrainRunnerCfg(RoughRunnerCfg):
     max_iterations = 4000
     save_interval = 250
     algorithm = LocomotionPPORunnerCfg().algorithm.replace(learning_rate=0.0005, entropy_coef=0.005)
+
+
+@configclass
+class CTSPolicyCfg(RslRlPpoActorCriticCfg):
+    teacher_obs_mode: str = "privileged"
+    latent_norm: str = "l2"
+    distill_scope: str = "all"
+
+
+@configclass
+class AllTerrainCTSRunnerCfg(AllTerrainRunnerCfg):
+    policy = CTSPolicyCfg(**_POLICY_CFG.replace(class_name="CTSActorCritic").to_dict())
+    experiment_name = "cts-vanilla"
+    max_iterations = 6000
+    save_interval = 100

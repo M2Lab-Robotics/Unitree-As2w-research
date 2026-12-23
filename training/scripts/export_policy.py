@@ -25,11 +25,25 @@ def main():
     if "obs_norm_state_dict" in checkpoint:
         raise ValueError("Export does not support learned observation normalization")
     weights = checkpoint["model_state_dict"]
-    history_frames = HISTORY_FRAMES if any(key.startswith("encoder.") for key in weights) else 1
+    cts = "student_encoder.0.weight" in weights
+    history_frames = HISTORY_FRAMES if cts or "encoder.0.weight" in weights else 1
     frame_size = cfg["num_observations"]
     input_size = history_frames * frame_size
     output_size = cfg["num_of_dofs"]
-    if history_frames > 1:
+    if cts:
+        from loco_rl.modules.cts_actor_critic import CTSActorCritic
+
+        actor = CTSActorCritic(
+            input_size, 255, output_size, actor_hidden_dims=cfg["actor_hidden_dims"],
+            activation=cfg["activation"], latent_norm=checkpoint["cts_norm"],
+        )
+        for name in ("actor", "student_encoder"):
+            prefix = name + "."
+            getattr(actor, name).load_state_dict({
+                key.removeprefix(prefix): value for key, value in weights.items() if key.startswith(prefix)
+            })
+        # Only the student's forward graph is traced.
+    elif history_frames > 1:
         from loco_rl.modules.history_actor_critic import HistoryActorCritic
 
         expected_output = HistoryActorCritic.velocity_size + HistoryActorCritic.latent_size

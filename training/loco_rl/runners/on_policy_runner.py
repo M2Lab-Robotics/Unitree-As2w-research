@@ -17,6 +17,7 @@ from loco_rl.algorithms import PPO
 from loco_rl.distributed import assert_synchronized, gather_training_metrics, validate_rollout_settings
 from loco_rl.env import VecEnv
 from loco_rl.modules import ActorCritic, ActorCriticRecurrent, EmpiricalNormalization
+from loco_rl.modules.cts_actor_critic import CTSActorCritic, teacher_mask
 from loco_rl.modules.history_actor_critic import HistoryActorCritic, RoughActorCritic
 from loco_rl.utils import store_code_state
 
@@ -48,6 +49,7 @@ class OnPolicyRunner:
             "ActorCritic": ActorCritic,
             "ActorCriticRecurrent": ActorCriticRecurrent,
             "HistoryActorCritic": HistoryActorCritic,
+            "CTSActorCritic": CTSActorCritic,
             "RoughActorCritic": RoughActorCritic,
         }
         policy_name = self.policy_cfg.pop("class_name")
@@ -99,6 +101,15 @@ class OnPolicyRunner:
             [num_critic_obs],
             [self.env.num_actions],
         )
+
+        if self.alg.cts:
+            sim = self.env.unwrapped
+            cmd = sim.command_manager.get_term("base_velocity")
+            mask = teacher_mask(sim.scene.terrain.terrain_types, cmd.standing_envs, cmd.flat_envs,
+                                self.cfg.get("seed", 42), self.rank)
+            self.alg.storage.teacher_mask = mask
+            self.alg.failures = torch.zeros_like(mask, dtype=torch.long)
+            print(f"[CTS] rank={self.rank} teacher={mask.sum().item()} student={(~mask).sum().item()}")
 
         # Log
         self.log_dir = log_dir
@@ -154,10 +165,13 @@ class OnPolicyRunner:
             cur_ereward_sum = torch.zeros(self.env.num_envs, dtype=torch.float, device=self.device)
             cur_ireward_sum = torch.zeros(self.env.num_envs, dtype=torch.float, device=self.device)
 
+        initial_steps = self.tot_timesteps
         start_iter = self.current_learning_iteration
         tot_iter = start_iter + num_learning_iterations
         for it in range(start_iter, tot_iter):
             start = time.time()
+            if self.alg.cts:
+                self.alg.failures.zero_()
             # Rollout
             with torch.inference_mode():
                 for _ in range(self.num_steps_per_env):
@@ -166,6 +180,8 @@ class OnPolicyRunner:
                     # Step environment
                     obs, rewards, dones, infos = self.env.step(actions.to(self.env.device))
 
+                    if self.alg.cts:
+                        self.alg.failures.add_(self.env.unwrapped.termination_manager.terminated)
                     # Move to the agent device
                     obs, rewards, dones = obs.to(self.device), rewards.to(self.device), dones.to(self.device)
 
@@ -230,6 +246,13 @@ class OnPolicyRunner:
 
             # Logging info and save checkpoint
             if self.log_dir is not None:
+                if self.alg.cts:
+                    from loco_rl.cts_metrics import diagnostics
+                    steps = initial_steps + (it + 1 - start_iter) * self.num_steps_per_env * self.env.num_envs * self.world_size
+                    cts_metrics = diagnostics(self.alg, self.env.unwrapped, self.distributed, steps)
+                    if self.rank == 0:
+                        for key, value in cts_metrics.items():
+                            self.writer.add_scalar(key, value, it)
                 metrics = gather_training_metrics(locals()) if self.distributed else locals()
                 if self.rank == 0:
                     self.log(metrics)
@@ -414,6 +437,9 @@ class OnPolicyRunner:
             "iter": self.current_learning_iteration,
             "infos": infos,
         }
+        if isinstance(self.alg.actor_critic, CTSActorCritic):
+            saved_dict["cts_norm"] = self.alg.actor_critic.latent_norm
+            saved_dict["cts_steps"] = self.tot_timesteps
         if self.alg.estimator_optimizer is not None:
             saved_dict["estimator_optimizer"] = self.alg.estimator_optimizer.state_dict()
         if self.distributed:
@@ -438,7 +464,10 @@ class OnPolicyRunner:
 
     def load(self, path: str, load_optimizer: bool = True, pretrained: bool = False):
         loaded_dict = torch.load(path, map_location=self.device if self.distributed else None, weights_only=False)
-        # print("model_state_dict", loaded_dict["model_state_dict"].keys())
+        if isinstance(self.alg.actor_critic, CTSActorCritic):
+            if self.alg.actor_critic.latent_norm != loaded_dict["cts_norm"]:
+                raise ValueError("Checkpoint and policy latent normalization differ")
+            self.tot_timesteps = loaded_dict.get("cts_steps", 0)
         # -- Load PPO model
         if not pretrained:
             self.alg.actor_critic.load_state_dict(loaded_dict["model_state_dict"])

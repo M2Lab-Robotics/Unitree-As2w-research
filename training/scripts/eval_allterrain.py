@@ -1,4 +1,4 @@
-"""Deterministic fixed-terrain, fixed-command benchmark for him-allterrain checkpoints."""
+"""Deterministic fixed-terrain, fixed-command benchmark for HIM and CTS checkpoints."""
 import argparse
 import json
 import math
@@ -65,20 +65,29 @@ def summarize_mode_metrics(
     return {"overall": _agg(all_mask) if all_mask.any() else {}, "terrain": by_terrain}
 
 
-def parse_args(argv=None):
+def parse_args(argv=None, benchmark=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("--level", type=int, choices=range(8), default=2,
                         help="Fixed terrain difficulty row (0..7)")
     parser.add_argument("--num-envs", type=int, default=40,
-                        help="Positive multiple of 20 to cover all sub-terrains evenly")
+                        help="Parallel trials (mixed terrain requires a multiple of 20)")
     parser.add_argument("--duration-s", type=float, default=10.0)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--modes", default="standing,forward,reverse,lateral,turning",
                         help="Comma-separated preset command modes")
+    if benchmark:
+        parser.add_argument("--terrain", required=True, choices=(
+            "flat", "rough", "slope", "slope_inv", "blocks", "wide_stairs", "wide_stairs_inv",
+            "narrow_stairs", "narrow_stairs_inv"))
+        parser.set_defaults(num_envs=50, modes="forward", duration_s=15.)
     args = parser.parse_args(argv)
-    if args.num_envs < 20 or args.num_envs % 20 != 0:
+    if benchmark and args.num_envs < 1:
+        parser.error("--num-envs must be positive")
+    if benchmark and "stairs" in args.terrain and args.modes != "forward":
+        parser.error("Stair trials require the forward preset")
+    if not benchmark and (args.num_envs < 20 or args.num_envs % 20 != 0):
         parser.error("--num-envs must be a positive multiple of 20")
     if args.duration_s <= 0:
         parser.error("--duration-s must be positive")
@@ -90,8 +99,8 @@ def parse_args(argv=None):
     return args
 
 
-def main():
-    args = parse_args()
+def main(benchmark=False):
+    args = parse_args(benchmark=benchmark)
     from isaaclab.app import AppLauncher
 
     app = AppLauncher(headless=True, device=args.device).app
@@ -100,7 +109,7 @@ def main():
         import gymnasium as gym
         import torch
         from as2w_tasks.config.as2w.all_terrain_cfg import AllTerrainPlayEnvCfg
-        from as2w_tasks.config.as2w.agents.rsl_rl_ppo_cfg import AllTerrainRunnerCfg
+        from as2w_tasks.config.as2w.agents.rsl_rl_ppo_cfg import AllTerrainRunnerCfg, AllTerrainCTSRunnerCfg
         from as2w_tasks.validation import validate_environment
         from as2w_tasks.vec_env import AS2WVecEnvWrapper
         from deploy.common.config import load_config
@@ -109,10 +118,17 @@ def main():
         snapshot = load_config(args.checkpoint.parent / "params/deploy.yaml")
         if snapshot != load_config():
             raise ValueError("Checkpoint deployment parameters differ from this checkout")
-        weights = torch.load(args.checkpoint, map_location="cpu", weights_only=True)["model_state_dict"]
+        checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
+        weights = checkpoint["model_state_dict"]
 
         cfg = AllTerrainPlayEnvCfg()
-        agent = AllTerrainRunnerCfg()
+        cts = "student_encoder.0.weight" in weights
+        agent = AllTerrainCTSRunnerCfg() if cts else AllTerrainRunnerCfg()
+        if cts:
+            agent.policy.latent_norm = checkpoint["cts_norm"]
+            if weights["teacher_encoder.0.weight"].shape[1] == 255:
+                agent.policy.teacher_obs_mode = "full"
+        task = "AS2W-AllTerrain-CTS-Play-v0" if cts else "AS2W-AllTerrain-HIM-Play-v0"
         cfg.seed = args.seed
         cfg.scene.num_envs = args.num_envs
         cfg.episode_length_s = max(cfg.episode_length_s, args.duration_s + 1.0)
@@ -129,7 +145,10 @@ def main():
         cfg.observations.policy.enable_corruption = False
         cfg.curriculum.terrain_levels.params["advance"] = False
 
-        env = AS2WVecEnvWrapper(gym.make("AS2W-AllTerrain-HIM-Play-v0", cfg=cfg))
+        if benchmark:
+            from training.scripts.eval_benchmark import Trial, configure
+            configure(cfg, args)
+        env = AS2WVecEnvWrapper(gym.make(task, cfg=cfg))
         sim = env.unwrapped
         validate_environment(env, snapshot)
         runner = OnPolicyRunner(env, agent.to_dict(), device=sim.device)
@@ -165,14 +184,32 @@ def main():
                 oob = torch.zeros(sim.num_envs, device=sim.device, dtype=torch.bool)
                 prev_action = None
 
-                for _ in range(steps):
-                    command_term.vel_command_b[:] = target
+                commands = target.expand(sim.num_envs, 3).clone()
+                if benchmark:
+                    trial = Trial(sim, args)
+                    scale = target.new_tensor(snapshot["commands_scale"])
+                    command_history = (commands * scale).unsqueeze(1).repeat(1, 6, 1)
+                for tick in range(steps):
+                    if benchmark:
+                        if trial.stairs:
+                            commands[trial.hold > 0] = 0.
+                        command_history = command_history.roll(1, dims=1)
+                        command_history[:, 0] = commands * scale
+                        obs.view(sim.num_envs, 6, 57)[:, :, 6:9] = command_history
+                    command_term.vel_command_b[:] = commands
                     command_term.is_standing_env[:] = (mode == "standing")
                     actions = policy(obs)
                     obs, _, dones, _ = env.step(actions)
+                    if benchmark:
+                        # env.step auto-resets done environments. Never score reset states.
+                        ended = dones.bool() & active
+                        if has_oob:
+                            oob |= ended & term_mgr.get_term("terrain_out_of_bounds").bool()
+                        fell |= ended & term_mgr.terminated.bool() & ~oob
+                        active &= ~ended
                     if active.any():
-                        lin_err = target[:2] - robot_data.root_lin_vel_b[:, :2]
-                        yaw_err = (target[2] - robot_data.root_ang_vel_b[:, 2]).abs()
+                        lin_err = commands[:, :2] - robot_data.root_lin_vel_b[:, :2]
+                        yaw_err = (commands[:, 2] - robot_data.root_ang_vel_b[:, 2]).abs()
                         ex = torch.exp(-(lin_err[:, 0]).square() / std_sq)
                         ey = torch.exp(-(lin_err[:, 1]).square() / std_sq)
                         ez = torch.exp(-yaw_err.square() / std_sq)
@@ -189,11 +226,13 @@ def main():
                         step_counts[active] += 1.0
 
                         ended = dones.bool() & active
-                        if ended.any():
+                        if not benchmark and ended.any():
                             fell[ended] = term_mgr.terminated[ended].bool()
                             if has_oob:
                                 oob[ended] = term_mgr.get_term("terrain_out_of_bounds")[ended].bool()
                             active[ended] = False
+                    if benchmark:
+                        trial.update(active, oob, tick + 1)
                     prev_action = actions
                     if not active.any():
                         break
@@ -204,6 +243,9 @@ def main():
                     max_tilt.cpu().numpy(), act_rate.cpu().numpy(), step_counts.cpu().numpy(),
                     fell.cpu().numpy(), oob.cpu().numpy(),
                 )
+
+                if benchmark:
+                    results[mode]["trial"] = trial.report(fell, oob)
 
         print("ALLTERRAIN_EVAL", json.dumps({
             "checkpoint": str(args.checkpoint),

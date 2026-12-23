@@ -20,10 +20,14 @@ class BalancedVelocityCommand(UniformVelocityCommand):
     def __init__(self, cfg, env):
         super().__init__(cfg, env)
         gen = env.scene.terrain.cfg.terrain_generator
-        if next(iter(gen.sub_terrains)) != "flat":
+        if "flat" not in gen.sub_terrains and cfg.standing_fraction == 0:
+            # A dedicated evaluation scene can consist of one non-flat terrain.
+            flat_fraction = 0.
+        elif next(iter(gen.sub_terrains)) != "flat":
             raise ValueError("Fixed standing and flat-moving roles require the first terrain type to be flat")
-        flat_fraction = gen.sub_terrains["flat"].proportion / sum(t.proportion for t in gen.sub_terrains.values())
-        if not 0 <= cfg.standing_fraction < flat_fraction:
+        else:
+            flat_fraction = gen.sub_terrains["flat"].proportion / sum(t.proportion for t in gen.sub_terrains.values())
+        if cfg.standing_fraction and not 0 < cfg.standing_fraction < flat_fraction:
             raise ValueError("Standing fraction must be non-negative and smaller than the flat terrain fraction")
         columns = env.scene.terrain.terrain_types
         self.standing_envs = columns < round(gen.num_cols * cfg.standing_fraction)

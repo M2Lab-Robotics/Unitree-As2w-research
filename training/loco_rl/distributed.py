@@ -159,3 +159,11 @@ def gather_training_metrics(locs):
             metrics[prefix + "pass"] = passed / max(1, attempts)
     merged["ep_infos"] = [metrics] if metrics else []
     return merged
+
+
+def aggregate_pairs(pairs, distributed):
+    """Reduce sums and sample counts together, including empty local strata."""
+    values = torch.stack([torch.stack(pair) for pair in pairs.values()]).double()
+    if distributed:
+        dist.all_reduce(values)
+    return {key: total / count for key, (total, count) in zip(pairs, values.tolist()) if count}

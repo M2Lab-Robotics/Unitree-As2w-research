@@ -13,6 +13,7 @@ import warnings
 
 from loco_rl.distributed import average_gradients, broadcast_module, global_standardize, require_initialized
 from loco_rl.modules import ActorCritic
+from loco_rl.modules.cts_actor_critic import CTSActorCritic
 from loco_rl.modules.rnd import RandomNetworkDistillation
 from loco_rl.storage import RolloutStorage
 from loco_rl.utils import string_to_callable
@@ -104,6 +105,9 @@ class PPO:
         if self.distributed:
             broadcast_module(self.actor_critic)
         # Create optimizer
+        self.cts = isinstance(self.actor_critic, CTSActorCritic)
+        if self.cts and self.symmetry:
+            raise ValueError("CTS requires unaugmented role-aligned samples")
         self.estimator_optimizer = None
         self.mean_swap_loss = None
         if hasattr(self.actor_critic, "estimator_modules"):
@@ -159,7 +163,8 @@ class PPO:
         if self.actor_critic.is_recurrent:
             self.transition.hidden_states = self.actor_critic.get_hidden_states()
         # Compute the actions and values
-        self.transition.actions = self.actor_critic.act(obs).detach()
+        inputs = (obs, critic_obs, self.storage.teacher_mask) if self.cts else obs
+        self.transition.actions = self.actor_critic.act(inputs).detach()
         self.transition.values = self.actor_critic.evaluate(critic_obs).detach()
         self.transition.actions_log_prob = self.actor_critic.get_actions_log_prob(self.transition.actions).detach()
         self.transition.action_mean = self.actor_critic.action_mean.detach()
@@ -193,7 +198,7 @@ class PPO:
                 self.transition.values * infos["time_outs"].unsqueeze(1).to(self.device), 1
             )
 
-        if self.estimator_optimizer is not None:
+        if self.estimator_optimizer is not None and not self.cts:
             state_dim = getattr(self.actor_critic, "target_state_size", 60)
             self.last_next_state = infos["observations"]["critic"][:, :state_dim].to(self.device).clone()
         # Record the transition
@@ -210,6 +215,28 @@ class PPO:
         )
         if self.distributed and normalize_rollout:
             self.storage.advantages.copy_(global_standardize(self.storage.advantages))
+
+    def _fit_student(self):
+        # Both observations are captured before step(), including on terminal transitions.
+        history = self.storage.observations
+        critic = self.storage.privileged_observations
+        if self.actor_critic.distill_scope == "student_only":
+            history = history[:, ~self.storage.teacher_mask]
+            critic = critic[:, ~self.storage.teacher_mask]
+        history, critic = history.flatten(0, 1), critic.flatten(0, 1)
+        self.optimizer.zero_grad(set_to_none=True)
+        permutation = torch.randperm(len(history), device=self.device)
+        for idx in permutation.tensor_split(self.num_mini_batches):
+            with torch.no_grad():
+                target = self.actor_critic.teacher_code(critic[idx])
+            loss = nn.functional.mse_loss(self.estimator(history[idx]), target)
+            self.estimator_optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            if self.distributed:
+                average_gradients(self.estimator)
+            nn.utils.clip_grad_norm_(self.estimator.parameters(), 10.0, error_if_nonfinite=True)
+            self.estimator_optimizer.step()
+        self.estimator_optimizer.zero_grad(set_to_none=True)
 
     def _fit_estimator(self):
         # Rollouts are time-major. Never pair the last frame of an episode with a reset.
@@ -253,6 +280,8 @@ class PPO:
         velocity_loss_fn = getattr(self.actor_critic, "velocity_estimation_loss", None)
         self.mean_velocity_loss = 0.0 if velocity_loss_fn is not None else None
 
+        if self.cts:
+            self.role_stats = torch.zeros(2, 3, device=self.device)
         # generator for mini batches
         if self.actor_critic.is_recurrent:
             generator = self.storage.recurrent_mini_batch_generator(self.num_mini_batches, self.num_learning_epochs)
@@ -273,6 +302,7 @@ class PPO:
             hid_states_batch,
             masks_batch,
             rnd_state_batch,
+            *roles,
         ) in generator:
 
             # number of augmentations per sample
@@ -313,7 +343,8 @@ class PPO:
             # Recompute actions log prob and entropy for current batch of transitions
             # Note: we need to do this because we updated the actor_critic with the new parameters
             # -- actor
-            self.actor_critic.act(obs_batch, masks=masks_batch, hidden_states=hid_states_batch[0])
+            inputs = (obs_batch, critic_obs_batch, roles[0]) if self.cts else obs_batch
+            self.actor_critic.act(inputs, masks=masks_batch, hidden_states=hid_states_batch[0])
             actions_log_prob_batch = self.actor_critic.get_actions_log_prob(actions_batch)
             # -- critic
             value_batch = self.actor_critic.evaluate(
@@ -326,6 +357,7 @@ class PPO:
             sigma_batch = self.actor_critic.action_std[:original_batch_size]
             entropy_batch = self.actor_critic.entropy[:original_batch_size]
 
+            kl = None
             # KL
             if self.desired_kl is not None and self.schedule == "adaptive":
                 with torch.no_grad():
@@ -355,6 +387,14 @@ class PPO:
             log_ratio = actions_log_prob_batch - torch.squeeze(old_actions_log_prob_batch)
             log_ratio = torch.clamp(log_ratio, -20.0, 20.0)
             ratio = torch.exp(log_ratio)
+            if self.cts:
+                with torch.no_grad():
+                    groups = torch.stack((roles[0], ~roles[0])).float()
+                    clipped = (ratio - 1).abs() > self.clip_param
+                    self.role_stats[:, 0] += groups.sum(-1)
+                    self.role_stats[:, 1] += (groups * clipped).sum(-1)
+                    if kl is not None:
+                        self.role_stats[:, 2] += (groups * kl).sum(-1)
 
             surrogate = -torch.squeeze(advantages_batch) * ratio
             surrogate_clipped = -torch.squeeze(advantages_batch) * torch.clamp(
@@ -488,7 +528,9 @@ class PPO:
             mean_symmetry_loss /= num_updates
 
         mean_value /= num_updates
-        if self.estimator_optimizer is not None:
+        if self.cts:
+            self._fit_student()
+        elif self.estimator_optimizer is not None:
             self._fit_estimator()
         # -- Clear the storage
         self.storage.clear()
