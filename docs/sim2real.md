@@ -89,32 +89,35 @@ git clone --depth 1 --branch 0.8.0 https://github.com/jbeder/yaml-cpp.git .deps/
 git clone --depth 1 --branch v3.11.3 https://github.com/nlohmann/json.git .deps/cpp_downloads/json
 # 将 onnxruntime-linux-x64-1.23.2.tgz（SHA256: 1fa4dcaef22f6f7d5cd81b28c2800414350c10116f5fdd46a2160082551c5f9b）解压到 .deps/onnxruntime-linux-x64-1.23.2
 
-cmake -S deploy/cpp -B .deps/build-cpp \
-  -DUNITREE_SDK2_ROOT="$PWD/.deps/unitree_sdk2" \
-  -DONNXRUNTIME_ROOT="$PWD/.deps/onnxruntime-linux-x64-1.23.2" \
-  -DFETCHCONTENT_SOURCE_DIR_YAML_CPP="$PWD/.deps/cpp_downloads/yaml-cpp" \
-  -DFETCHCONTENT_SOURCE_DIR_JSON="$PWD/.deps/cpp_downloads/json"
-cmake --build .deps/build-cpp -j"$(nproc)"
+.venv/bin/python deploy/cli.py build
 ```
 
-编译产物位于 `.deps/build-cpp/`：`as2w_shadow`、`as2w_control`、`as2w_control_test`、`as2w_sim_bridge`。
+生成的 `as2w_shadow`、`as2w_control`、`as2w_control_test` 和 `as2w_sim_bridge` 位于 `.deps/build-cpp/`。支持 `--sdk-root`、`--ort-root`、`--mujoco-root` 和 `--jobs`。若未编译仿真桥，请确认项目虚拟环境已安装 MuJoCo。
 
-### 3.4 离线回归与原生 C++ 双进程仿真验证
+### 3.4 单帧与六帧策略验收
+
+把 `policy.onnx`、`policy.yaml` 与 `policy.json` 放在同一目录。也可传 ONNX 文件路径，显式 `--config` 优先。YAML 始终描述 57 维单帧。JSON 决定历史长度，缺省按旧单帧处理。六帧要求 `history_frames=6`、`inputs=342`、`history_order=newest_to_oldest`、`history_initialization=repeat_first_frame`。两种策略均输出 16 维 float32。预热后或重新进入 RL 时清空历史和动作滤波，首帧的上次动作置零，并重复首帧填满历史。
 
 ```bash
-# C++ 契约、状态机与 PD/tau 打包单元测试
-.deps/build-cpp/as2w_control_test exports/as2w/policy.onnx exports/as2w/policy.yaml deploy/configs/hardware.sim.yaml
-
-# Python 全量测试（含离线契约、遥控切换与 SDK 双进程闭环）
-.venv/bin/python -m pytest tests -q
-
-# 原生 C++ 双进程 DDS 闭环验收（隔离在 lo 与非零域 17）
-.deps/build-cpp/as2w_sim_bridge --config exports/as2w/policy.yaml --hardware deploy/configs/hardware.sim.yaml --interface lo --domain-id 17 --seconds 11 --auto-sequence &
-sleep 0.5
-.deps/build-cpp/as2w_control --policy exports/as2w/policy.onnx --config exports/as2w/policy.yaml --hardware deploy/configs/hardware.sim.yaml --interface lo --sim-bridge --domain-id 17 --execute --command-source remote --seconds 12
+BUNDLE=policies/cts-v2-step-a1/2026-12-24_07-17-47_smoke_a1/29
+.venv/bin/python deploy/cli.py check "$BUNDLE"
+.venv/bin/python deploy/cli.py sim-dds "$BUNDLE" --domain-id 17
+.venv/bin/python -m pytest tests -q -m "not sdk"
 ```
 
----
+`check` 先验证两个 SHA256 和 ONNX 类型、形状。有 C++ 测试程序时，另做状态机回归和 10 步输入加一次重置重放。要求观测、原始动作、目标关节位置和目标轮速的最大绝对误差均小于 `1e-5`。未编译时明确报告跳过 C++。本地双进程仿真默认使用 `lo` 与域 17，检查桥接端 `crc_errors=0`、`finite_state=true`，控制端已启用策略且推理次数大于零。六帧策略应报告 `history_frames=6` 和 `input_size=342`。此处示例仅验证工具链，未取得实机验收结论。
+
+### 3.5 实机命令预览
+
+下面命令均保留 `--dry-run`，不会初始化 DDS。实机使用经过核验的策略目录和本机物理网口。移除预览标志前须完成下文相应阶段的准备。`run` 会请求接管并发送 PD 指令，`switch` 会在遥控触发后启动控制器。默认轨迹目录为 `logs/deploy/`。
+
+```bash
+.venv/bin/python deploy/cli.py shadow "$BUNDLE" --interface enp131s0 --dry-run
+.venv/bin/python deploy/cli.py run "$BUNDLE" --stage hold --dry-run
+.venv/bin/python deploy/cli.py run "$BUNDLE" --stage air --seconds 15 --policy-seconds 5 --dry-run
+.venv/bin/python deploy/cli.py run "$BUNDLE" --stage ground --dry-run
+.venv/bin/python deploy/cli.py switch "$BUNDLE" --dry-run
+```
 
 ## 4. 实机硬件配置 `hardware.local.yaml` 核验清单
 

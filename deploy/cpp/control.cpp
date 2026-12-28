@@ -31,7 +31,8 @@ static int run(const std::map<std::string,std::string>& args,bool sim,bool execu
     require(!takeover || hold_current,"--takeover requires --hold-current to avoid a passive gap");
     // Parse and validate every execution parameter BEFORE opening DDS or any SDK client.
     const Json hw=yaml_json(YAML::LoadFile(args.at("--hardware")));
-    const Json cfg=yaml_json(YAML::LoadFile(args.at("--config")));
+    Policy policy(args.at("--policy"), args.count("--config") ? args.at("--config") : "");
+    const Json& cfg=policy.config();
     validate_execution(hw,cfg);
     const Mapping mapping(hw);
     const auto motor_modes=hw.at("motor_modes").get<std::vector<int>>();
@@ -50,7 +51,6 @@ static int run(const std::map<std::string,std::string>& args,bool sim,bool execu
     require(source=="zero" || source=="remote","Invalid command source");
     const std::string control_mode=args.count("--control-mode") ? args.at("--control-mode") : "pd";
     require(control_mode=="pd" || control_mode=="tau","Invalid control mode");
-    Policy policy(args.at("--policy"),args.at("--config"));
     std::ofstream trace;
     if (args.count("--trace")) {
         trace.open(args.at("--trace"));
@@ -107,6 +107,7 @@ static int run(const std::map<std::string,std::string>& args,bool sim,bool execu
         }
     };
     Json report={{"sim_bridge",sim},{"domain_id",domain},{"interface",iface},
+                 {"history_frames",policy.history_frames()},{"input_size",policy.input_size()},
                  {"control_mode",control_mode},{"auto_enter",auto_enter},
                  {"reason","completed"},{"published_cmds",0},{"damping_cmds",0},
                  {"started_settle",false},{"policy_enabled",false},{"stopped_by_select",false}};
@@ -390,13 +391,13 @@ int main(int argc,char** argv) {
             if (key=="--hold-current") { hold_current=true; continue; }
             if (key=="--auto-enter") { auto_enter=true; continue; }
             if (key=="--help") {
-                std::cout<<"as2w_control --policy policy.onnx --config policy.yaml --hardware hardware.yaml --interface IFACE --execute [--control-mode pd|tau] [--auto-enter] [--sim-bridge --domain-id 1] [--takeover --hold-current] [--seconds 10] [--policy-seconds 1] [--trace trial.jsonl] [--command-source zero|remote]\n";
+                std::cout<<"as2w_control --policy DIR|policy.onnx [--config policy.yaml] --hardware hardware.yaml --interface IFACE --execute [--control-mode pd|tau] [--auto-enter] [--sim-bridge --domain-id 1] [--takeover --hold-current] [--seconds 10] [--policy-seconds 1] [--trace trial.jsonl] [--command-source zero|remote]\n";
                 return 0;
             }
             require(std::set<std::string>{"--policy","--config","--hardware","--interface","--domain-id","--seconds","--policy-seconds","--trace","--command-source","--control-mode"}.count(key) && i+1<argc,"Unknown or incomplete option: "+key);
             require(!args.count(key),"Duplicated option: "+key); args[key]=argv[++i];
         }
-        for (auto key:{"--policy","--config","--hardware","--interface"}) require(args.count(key),std::string("Missing ")+key);
+        for (auto key:{"--policy","--hardware","--interface"}) require(args.count(key),std::string("Missing ")+key);
         return run(args,sim,execute,takeover,hold_current,auto_enter);
     } catch (const std::exception& error) {
         std::cout<<"[SUMMARY] "<<Json({{"reason",error.what()},{"published_cmds",0}}).dump()<<std::endl;

@@ -4,9 +4,11 @@
 
 | 我想做什么 | 从哪里开始 |
 |---|---|
-| 看这台机器有哪些策略 | `python as2w.py list` |
+| 了解历代网络架构、实验结果与训练经验 | [实验完整复盘](RETROSPECTIVE.md) |
+| 查看当前实验 / 包含历史策略 | `python as2w.py list` / `python as2w.py list --all` |
 | 回放策略、换地形 | [本地仿真](#本地仿真) |
-| 复制基线做对照实验 | [实验配置与版本管理](experiments/README.md) |
+| 复现纯本体盲走、比较主动收腿机制 | [CTS v2 实验入口](experiments/README.md) |
+| 查阅旧实验配置 | [归档实验](experiments/archive/README.md) |
 | 搭训练服务器、恢复训练 | [训练说明](docs/training.md) |
 | 了解电机内环 PD、力矩控制及实机验收 | [Sim2Real 指南](docs/sim2real.md) |
 | 查已有结果 | [平地训练与仿真](docs/experiments/2026-12-03-flat-dr-sustained.md) · [双卡训练](docs/experiments/2026-12-08-dual-gpu-ppo.md) · [平地实机](docs/experiments/2026-12-12-sim2real-motor-pd.md) |
@@ -17,11 +19,11 @@
 
 ```bash
 source .venv/bin/activate
-python as2w.py list
+python as2w.py list --all
 python as2w.py sim --help
 ```
 
-权重单独分发。把同一次导出的 `policy.onnx`、`policy.yaml` 和 `policy.json` 放在同一目录。以下示例中的目录可换成 `list` 打印的路径。
+权重单独分发。把同一次导出的 `policy.onnx`、`policy.yaml` 和 `policy.json` 放在同一目录。以下示例中的目录可换成 `list --all` 打印的路径。
 
 ```bash
 # 平地基线，打开键盘控制窗口
@@ -47,18 +49,18 @@ python -m pytest tests -q -m "not sdk"
 
 ```bash
 source .venv-train/bin/activate
-python as2w.py train --exp v1_flat_mlp --num-envs 8 --iterations 1
 python as2w.py list
+python as2w.py --dry-run train --exp cts-v2-step-a0 --gpus 2 --iterations 30
 ```
 
-完整训练、多卡与续训参数（`--gpus`、`--ckpt`、`--reset-optimizer`）、检查点选择和策略导出见 [实验操作示例](experiments/README.md)。在本地环境用 `python as2w.py --dry-run train --exp v1_flat_mlp` 也可以查看训练命令。
+以上命令只预览双卡短训。当前研究以 [CTS v2 共识](agent/consensus/cts-v2-gait-v1.md) 的 A0/A1 为起点。完整训练、课程恢复、检查点选择和策略导出见 [实验操作示例](experiments/README.md)。
 
 ## 项目结构
 
 | 目录 | 内容 |
 |---|---|
 | `as2w.py` | 常用命令入口，用 `--help` 查看参数 |
-| `experiments/` | 每个实验一份配置，目录名就是实验名 |
+| `experiments/` | 当前实验每个目录一份配置，历史配置位于 `archive/` |
 | `logs/rsl_rl/` | 每次训练的检查点和参数快照 |
 | `policies/`、`exports/` | 新实验导出的策略、已有及外部策略 |
 | `training/as2w_tasks/` | AS2W 资产、平地/单台阶/混合地形/稳定越阶/全地形任务、观测、动作与奖励 |

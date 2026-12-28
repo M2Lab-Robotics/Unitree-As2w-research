@@ -12,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 """Launch Isaac Sim Simulator first."""
 
 import argparse
+import time
+PROCESS_START = time.monotonic()
 import os
 import sys
 
@@ -25,14 +27,18 @@ parser.add_argument("--video", action="store_true", default=False, help="Record 
 parser.add_argument("--video_length", type=int, default=200, help="Length of the recorded video (in steps).")
 parser.add_argument("--video_interval", type=int, default=2000, help="Interval between video recordings (in steps).")
 parser.add_argument("--num_envs", type=int, default=None, help="Number of environments to simulate.")
-parser.add_argument("--task", type=str, default="AS2W-Flat-v0", help="Name of the task.")
+parser.add_argument("--task", type=str, default="AS2W-CTS-V2-Step-A0-v0", help="Name of the task.")
 parser.add_argument("--seed", type=int, default=None, help="Seed used for the environment")
 parser.add_argument("--max_iterations", type=int, default=None, help="RL Policy training iterations.")
+parser.add_argument("--reset-curriculum", "--reset_curriculum", action="store_true",
+                    help="Restart CTS v2 curriculum at row zero when resuming a checkpoint.")
 # append RSL-RL cli arguments
 cli_args.add_rsl_rl_args(parser)
 # append AppLauncher cli args
 AppLauncher.add_app_launcher_args(parser)
 args_cli, hydra_args = parser.parse_known_args()
+if args_cli.reset_curriculum and not args_cli.resume:
+    parser.error("--reset-curriculum requires --resume")
 if int(os.environ.get("WORLD_SIZE", "1")) > 1 and not args_cli.distributed:
     parser.error("torchrun requires --distributed; independent workers must not write the same logs")
 if args_cli.distributed and int(os.environ.get("WORLD_SIZE", "1")) < 2:
@@ -160,11 +166,44 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     from deploy.common.config import load_config
     validate_environment(env, load_config())
 
+    from loco_rl.curriculum_checkpoint import v2_term
     from loco_rl.runners import OnPolicyRunner
     runner = OnPolicyRunner(
         env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device,
         distributed=args_cli.distributed,
     )
+
+    if args_cli.task == "AS2W-CTS-V3-Gait-v0":
+        from loco_rl.gait_budget import Budget
+        if (not agent_cfg.resume or agent_cfg.pretrained or args_cli.reset_optimizer
+                or args_cli.reset_curriculum or not args_cli.distributed or dist.get_world_size() != 2):
+            raise ValueError("V3 needs full two-rank resume")
+        runner.gait_budget = Budget(log_dir, float(os.getenv("AS2W_V3_START", PROCESS_START)), agent_cfg.device)
+
+    if args_cli.task in ("AS2W-CTS-V4-Blind-v0", "AS2W-CTS-V4-Perceptive-v0"):
+        from loco_rl.gait_budget import V4Budget
+        if agent_cfg.pretrained or args_cli.reset_optimizer or args_cli.reset_curriculum:
+            raise ValueError("V4 requires cold start or full same-branch resume")
+        runner.gait_budget = V4Budget(log_dir, float(os.getenv("AS2W_V4_START", PROCESS_START)),
+                                      agent_cfg.device, agent_cfg.v31_warmup)
+        net = runner.alg.actor_critic
+        v2_term(env).v2_signature.update(
+            contract=net.v4_contract, blind=net.blind, scan_encoder=net.scan_encoder_type,
+            latent_dim=net.latent_dim, grid_ordering=net.grid_ordering,
+            mirror=(runner.alg.cts_mirror_coef, runner.alg.cts_mirror_distill),
+            warmup=agent_cfg.v31_warmup, seed=agent_cfg.seed-rank,
+            roles=(net.teacher_start, net.distill_scope))
+
+    if args_cli.task == "AS2W-CTS-V3-1-Gait-v0":
+        from loco_rl.gait_budget import V31Budget
+        if agent_cfg.pretrained or args_cli.reset_optimizer or args_cli.reset_curriculum:
+            raise ValueError("V3.1 requires cold start or full resume")
+        runner.gait_budget = V31Budget(log_dir, float(os.getenv("AS2W_V31_START", PROCESS_START)),
+                                       agent_cfg.device, agent_cfg.v31_warmup)
+        v2_term(env).v2_signature.update(
+            mirror=(runner.alg.cts_mirror_coef, runner.alg.cts_mirror_distill),
+            warmup=agent_cfg.v31_warmup, seed=agent_cfg.seed-rank,
+            roles=(runner.alg.actor_critic.teacher_start, runner.alg.actor_critic.distill_scope))
 
     # Snapshot the exact deployment contract beside checkpoints.
     if rank == 0:
@@ -192,8 +231,34 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         if saved_contract != load_config():
             raise ValueError("Resume checkpoint deployment contract differs from current AS2W configuration")
         # load previously trained model
-        runner.load(resume_path, load_optimizer=not args_cli.reset_optimizer, pretrained=agent_cfg.pretrained)
+        runner.load(resume_path, load_optimizer=not args_cli.reset_optimizer, pretrained=agent_cfg.pretrained,
+                    reset_curriculum=args_cli.reset_curriculum)
 
+    if args_cli.task in ("AS2W-CTS-V3-1-Gait-v0", "AS2W-CTS-V4-Blind-v0", "AS2W-CTS-V4-Perceptive-v0"):
+        agent_cfg.max_iterations = runner.gait_budget.remaining(runner.current_learning_iteration,
+                                                                agent_cfg.max_iterations)
+        run_file_var = "AS2W_V31_RUN_FILE" if args_cli.task == "AS2W-CTS-V3-1-Gait-v0" else "AS2W_V4_RUN_FILE"
+        if rank == 0:
+            (Path(log_dir)/"start_iteration").write_text(str(runner.current_learning_iteration))
+            if os.getenv(run_file_var):
+                marker = Path(os.environ[run_file_var])
+                temporary = marker.with_suffix(".tmp")
+                temporary.write_text(log_dir)
+                temporary.replace(marker)
+        if not agent_cfg.max_iterations:
+            env.close()
+            return
+    elif hasattr(runner, "gait_budget"):
+        remaining = 19000 - runner.current_learning_iteration
+        if not 0 < remaining <= 4000:
+            raise ValueError("Outside V3 update budget")
+        agent_cfg.max_iterations = min(remaining, agent_cfg.max_iterations)
+        if rank == 0 and os.getenv("AS2W_V3_RUN_FILE"):
+            (Path(log_dir)/"start_iteration").write_text(str(runner.current_learning_iteration))
+            marker = Path(os.environ["AS2W_V3_RUN_FILE"])
+            temporary = marker.with_suffix(".tmp")
+            temporary.write_text(log_dir)
+            temporary.replace(marker)
     # dump the configuration into log-directory
     if rank == 0:
         dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
@@ -202,7 +267,10 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         dump_pickle(os.path.join(log_dir, "params", "agent.pkl"), agent_cfg)
 
     # run training
-    runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)
+    # A straight-lane episode must start with the full approach and hold budget.
+    curriculum_v2 = v2_term(env)
+    init_random_ep = (curriculum_v2 is None) or bool(getattr(curriculum_v2, "randomize_initial_ep_len", False))
+    runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=init_random_ep)
 
     # close the simulator
     env.close()

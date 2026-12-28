@@ -1,0 +1,8 @@
+task: AS2W-CTS-V2-Step-A0-v0
+play_task: AS2W-CTS-V2-Step-Play-v0
+num_envs: 2048
+max_iterations: 1500
+seed: 42
+ppo:
+  learning_rate: 0.0005
+  entropy_coef: 0.005

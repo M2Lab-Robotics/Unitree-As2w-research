@@ -14,6 +14,44 @@ def training_path(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "training"))
 
 
+def test_rank_zero_logging_releases_previous_rollouts(monkeypatch, tmp_path):
+    import weakref
+    from unittest.mock import Mock
+    from loco_rl.runners import on_policy_runner as runner
+
+    # Simulate the rank-zero copy made by gather_training_metrics.
+    monkeypatch.setattr(runner, "gather_training_metrics", dict)
+    monkeypatch.setattr(runner, "store_code_state", lambda *args: [])
+    monkeypatch.setattr(runner, "assert_synchronized", lambda model: None)
+    monkeypatch.setattr(runner.dist, "barrier", lambda: None)
+    observations = []
+
+    def step(actions):
+        obs = torch.zeros(1, 2)
+        observations.append(weakref.ref(obs))
+        return obs, torch.zeros(1), torch.zeros(1), {"observations": {}}
+
+    env = Mock(num_envs=1, device="cpu")
+    env.get_observations.return_value = (torch.zeros(1, 2), {"observations": {}})
+    env.step = step
+    alg = Mock(cts=False, rnd=None, mean_velocity_loss=None, mean_swap_loss=None)
+    alg.act = lambda obs, critic: torch.zeros(1, 1)
+    alg.process_env_step = lambda *args: None
+    alg.compute_returns = lambda obs: None
+    alg.update.return_value = (0., 0., 0., None, None, 0.)
+    worker = Mock(rank=0, distributed=True, device="cpu", env=env, alg=alg,
+                  log_dir=str(tmp_path), current_learning_iteration=0, tot_timesteps=0,
+                  num_steps_per_env=1, save_interval=100, logger_type="tensorboard")
+    worker.obs_normalizer = lambda obs: obs
+
+    def check_metrics(metrics):
+        assert all(ref() is None for ref in observations[:-1])
+
+    worker.log = check_metrics
+    runner.OnPolicyRunner.learn(worker, 4)
+    assert len(observations) == 4
+
+
 def test_strata():
     from loco_rl.modules.cts_actor_critic import teacher_mask
 

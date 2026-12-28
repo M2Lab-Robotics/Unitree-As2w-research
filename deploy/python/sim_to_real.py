@@ -14,7 +14,8 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import numpy as np
 import yaml
-from deploy.common.config import ROOT, DEFAULT_CONFIG, load_config, validate_hardware
+from deploy.common.bundle import resolve_policy_bundle, validate_dds_target
+from deploy.common.config import ROOT, load_config, validate_hardware
 from deploy.common.runtime import PolicyRuntime, pd_torque, remote_velocity_command
 
 
@@ -74,10 +75,18 @@ def pack_motor_commands(motor_cmds, cfg, hw, q, dq, q_des, dq_des, torque_limits
     raise ValueError(f"Unsupported control_mode: {control_mode}")
 
 
+def enter_policy(runtime, *, ready, enabled, pressed):
+    """Reset shadow inference state once on the transition into RL."""
+    if ready and not enabled and pressed:
+        runtime.reset()
+        return True
+    return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--policy", type=Path, required=True)
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--config", type=Path, help="Defaults to policy.yaml beside the ONNX file")
     parser.add_argument("--hardware", type=Path, default=ROOT / "deploy/configs/hardware.example.yaml")
     parser.add_argument("--interface", required=True)
     parser.add_argument("--seconds", type=float, default=10)
@@ -93,26 +102,12 @@ def main():
     args = parser.parse_args()
     if not np.isfinite(args.seconds) or args.seconds <= 0:
         parser.error("Select a physical robot interface and a finite positive duration")
-    if args.sim_bridge:
-        if args.interface != "lo":
-            parser.error("--sim-bridge requires --interface lo to stay isolated from physical robots")
-        domain_id = 1 if args.domain_id is None else args.domain_id
-        if domain_id <= 0:
-            parser.error("--sim-bridge requires a positive non-zero --domain-id")
-    else:
-        if args.interface == "lo":
-            parser.error("Select a physical robot interface and a finite positive duration")
-        if args.domain_id is not None and args.domain_id != 0:
-            parser.error("--domain-id is only configurable with --sim-bridge")
-        domain_id = 0
-    cfg = load_config(args.config)
+    domain_id = int(args.sim_bridge) if args.domain_id is None else args.domain_id
     hw = yaml.safe_load(args.hardware.read_text())
-    validate_hardware(hw)  # Runs before importing SDK or opening any communication.
-    is_sim_hw = bool(hw.get("sim_only", False))
-    if args.sim_bridge and not is_sim_hw:
-        raise ValueError("--sim-bridge requires a hardware config explicitly marked sim_only: true")
-    if not args.sim_bridge and is_sim_hw:
-        raise ValueError("Refusing to use a sim_only hardware config without --sim-bridge")
+    validate_hardware(hw)
+    validate_dds_target(args.interface, hw, sim_bridge=args.sim_bridge, domain_id=domain_id)
+    args.policy, args.config = resolve_policy_bundle(args.policy, args.config)
+    cfg = load_config(args.config)
     if hw.get("imu_frame") != "base_link":
         raise ValueError("IMU must be verified in the base_link frame with wxyz quaternion")
     torque_limits = np.asarray(hw.get("torque_limits", []), dtype=float)
@@ -220,7 +215,8 @@ def main():
             if ready and not settled_announced and not policy_enabled:
                 settled_announced = True
                 print("[STATE] Posture settled -> press A to enable RL policy.", flush=True)
-            if ready and not policy_enabled and remote.button[KeyMap.A]:
+            if enter_policy(runtime, ready=ready, enabled=policy_enabled, pressed=remote.button[KeyMap.A]):
+                next_policy = now
                 policy_enabled = True
                 print("[STATE] A pressed -> RL policy ENABLED.", flush=True)
             if now >= next_policy:
@@ -283,6 +279,8 @@ def main():
         "interface": args.interface,
         "rx_ticks": rx_ticks,
         "inferred_steps": inferred_steps,
+        "history_frames": runtime.history_frames,
+        "input_size": runtime.input_size,
         "published_cmds": published_cmds,
         "max_inference_ms": round(max_inference_s * 1000.0, 3),
         "started_settle": started_settle,

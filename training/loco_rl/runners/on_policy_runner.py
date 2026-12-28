@@ -11,13 +11,17 @@ import time
 import torch
 import torch.distributed as dist
 from collections import deque
+from pathlib import Path
+from loco_rl.gait_budget import Budget, ramp
 
 import loco_rl
 from loco_rl.algorithms import PPO
+from loco_rl.curriculum_checkpoint import check_save_schedule, collect_curriculum, restore_curriculum, v2_term
 from loco_rl.distributed import assert_synchronized, gather_training_metrics, validate_rollout_settings
 from loco_rl.env import VecEnv
 from loco_rl.modules import ActorCritic, ActorCriticRecurrent, EmpiricalNormalization
 from loco_rl.modules.cts_actor_critic import CTSActorCritic, teacher_mask
+from loco_rl.modules.perceptive_cts_actor_critic import PerceptiveCTSActorCritic
 from loco_rl.modules.history_actor_critic import HistoryActorCritic, RoughActorCritic
 from loco_rl.utils import store_code_state
 
@@ -50,6 +54,7 @@ class OnPolicyRunner:
             "ActorCriticRecurrent": ActorCriticRecurrent,
             "HistoryActorCritic": HistoryActorCritic,
             "CTSActorCritic": CTSActorCritic,
+            "PerceptiveCTSActorCritic": PerceptiveCTSActorCritic,
             "RoughActorCritic": RoughActorCritic,
         }
         policy_name = self.policy_cfg.pop("class_name")
@@ -81,11 +86,18 @@ class OnPolicyRunner:
         algorithm_name = self.alg_cfg.pop("class_name")
         if algorithm_name != "PPO":
             raise ValueError(f"Unknown algorithm {algorithm_name!r}. Available: PPO")
-        self.alg = PPO(actor_critic, device=self.device, distributed=self.distributed, **self.alg_cfg)
+        rays = None
+        if self.alg_cfg.get("cts_mirror_coef") or self.alg_cfg.get("cts_mirror_distill"):
+            pattern = env.unwrapped.scene["height_scanner"].cfg.pattern_cfg
+            rays, _ = pattern.func(pattern, "cpu")
+        self.alg = PPO(actor_critic, device=self.device, distributed=self.distributed,
+                       mirror_rays=rays, **self.alg_cfg)
 
         # store training configuration
         self.num_steps_per_env = self.cfg["num_steps_per_env"]
         self.save_interval = self.cfg["save_interval"]
+        if self.distributed:
+            check_save_schedule(self.env, self.save_interval)
         self.empirical_normalization = self.cfg["empirical_normalization"]
         if self.empirical_normalization:
             self.obs_normalizer = EmpiricalNormalization(shape=[num_obs], until=1.0e8).to(self.device)
@@ -146,6 +158,15 @@ class OnPolicyRunner:
                 self.env.episode_length_buf, high=int(self.env.max_episode_length)
             )
 
+        budget = getattr(self, "gait_budget", None)
+        if not isinstance(budget, Budget):
+            budget = None
+        if self.alg.cts:
+            cmd = self.env.unwrapped.command_manager.get_term("base_velocity")
+            if hasattr(cmd, "window"):
+                self.env.episode_length_buf[cmd.window.special] = 0
+        if budget:
+            budget.install()
         # start learning
         obs, extras = self.env.get_observations()
         critic_obs = extras["observations"].get("critic", obs)
@@ -169,6 +190,11 @@ class OnPolicyRunner:
         start_iter = self.current_learning_iteration
         tot_iter = start_iter + num_learning_iterations
         for it in range(start_iter, tot_iter):
+            if budget:
+                if hasattr(budget, "warmup"):
+                    cmd.increment = budget.increment(it)
+                else:
+                    cmd.ramp = ramp(it)
             start = time.time()
             if self.alg.cts:
                 self.alg.failures.zero_()
@@ -236,7 +262,6 @@ class OnPolicyRunner:
                 self.alg.compute_returns(critic_obs)
 
             # Update policy
-            # Note: we keep arguments here since locals() loads them
             mean_value_loss, mean_surrogate_loss, mean_entropy, mean_rnd_loss, mean_symmetry_loss, mean_value = self.alg.update()
             mean_velocity_loss = self.alg.mean_velocity_loss
             mean_swap_loss = self.alg.mean_swap_loss
@@ -253,11 +278,41 @@ class OnPolicyRunner:
                     if self.rank == 0:
                         for key, value in cts_metrics.items():
                             self.writer.add_scalar(key, value, it)
-                metrics = gather_training_metrics(locals()) if self.distributed else locals()
+                # Copying locals() on rank zero chains previous metrics and rollout tensors.
+                metrics = dict(
+                    it=it, start_iter=start_iter, tot_iter=tot_iter,
+                    num_learning_iterations=num_learning_iterations,
+                    collection_time=collection_time, learn_time=learn_time,
+                    ep_infos=ep_infos, rewbuffer=rewbuffer, lenbuffer=lenbuffer,
+                    mean_value_loss=mean_value_loss, mean_surrogate_loss=mean_surrogate_loss,
+                    mean_entropy=mean_entropy, mean_value=mean_value,
+                    mean_velocity_loss=mean_velocity_loss, mean_swap_loss=mean_swap_loss,
+                    mean_rnd_loss=mean_rnd_loss, mean_symmetry_loss=mean_symmetry_loss,
+                )
+                if self.alg.rnd:
+                    metrics.update(erewbuffer=erewbuffer, irewbuffer=irewbuffer)
+                if self.distributed:
+                    metrics = gather_training_metrics(metrics)
                 if self.rank == 0:
                     self.log(metrics)
-                    if it % self.save_interval == 0:
-                        self.save(os.path.join(self.log_dir, f"model_{it}.pt"))
+                if budget:
+                    reason = budget.decision(it, collection_time+learn_time,
+                                             (mean_value_loss,mean_surrogate_loss,mean_entropy,mean_value),
+                                             self.distributed)
+                    if it % 250 == 0 or it == 15050 or reason or it+1 == tot_iter:
+                        term = v2_term(self.env)
+                        mat = self.env.unwrapped.event_manager.get_term_cfg("randomize_foot_physics_material").func
+                        print(f"[V3] rank={self.rank} it={it} ramp={getattr(cmd, 'increment', cmd.ramp)} "
+                              f"stops={cmd.transitions.tolist()} stairs={term.counts.tolist()} "
+                              f"coverage={mat.coverage.tolist()} peak_bytes={torch.cuda.max_memory_allocated()}")
+                    if reason:
+                        if self.rank == 0:
+                            (Path(self.log_dir)/"stop_reason.txt").write_text(f"{it} {reason}\n")
+                        if reason == "nonfinite":
+                            raise FloatingPointError("Nonfinite update, retaining previous checkpoint")
+                        break  # all workers enter the final collective exactly once
+                if it % self.save_interval == 0 and it + 1 < tot_iter:
+                    self._save_iteration()
 
             # Clear episode infos
             ep_infos.clear()
@@ -273,8 +328,8 @@ class OnPolicyRunner:
 
         if self.distributed:
             assert_synchronized(self.alg.actor_critic)
-        if self.rank == 0 and self.log_dir is not None:
-            self.save(os.path.join(self.log_dir, f"model_{self.current_learning_iteration}.pt"))
+        if self.log_dir is not None:
+            self._save_iteration()
         if self.distributed:
             if self.writer is not None:
                 self.writer.flush()
@@ -427,9 +482,19 @@ class OnPolicyRunner:
         )
         print(log_string)
 
-    def save(self, path: str, infos=None):
+    def _save_iteration(self):
+        curriculum = collect_curriculum(self.env, self.distributed)
+        if self.rank == 0:
+            path = os.path.join(self.log_dir, f"model_{self.current_learning_iteration}.pt")
+            self.save(path, curriculum_state=curriculum)
+
+    def save(self, path: str, infos=None, *, curriculum_state=None):
         if self.rank != 0:
             return
+        if curriculum_state is None and v2_term(self.env) is not None:
+            if self.distributed:
+                raise RuntimeError("CTS v2 requires all ranks to collect curriculum state before saving")
+            curriculum_state = collect_curriculum(self.env, False)
         # -- Save PPO model
         saved_dict = {
             "model_state_dict": self.alg.actor_critic.state_dict(),
@@ -437,9 +502,20 @@ class OnPolicyRunner:
             "iter": self.current_learning_iteration,
             "infos": infos,
         }
-        if isinstance(self.alg.actor_critic, CTSActorCritic):
+        if curriculum_state is not None:
+            saved_dict["curriculum_state"] = curriculum_state
+        if getattr(self.alg.actor_critic, "is_cts", False):
             saved_dict["cts_norm"] = self.alg.actor_critic.latent_norm
             saved_dict["cts_steps"] = self.tot_timesteps
+        if isinstance(self.alg.actor_critic, PerceptiveCTSActorCritic):
+            net = self.alg.actor_critic
+            saved_dict.update(
+                v4_contract=net.v4_contract,
+                v4_blind=net.blind,
+                v4_scan_encoder=net.scan_encoder_type,
+                v4_latent_dim=net.latent_dim,
+                v4_grid_ordering=net.grid_ordering,
+            )
         if self.alg.estimator_optimizer is not None:
             saved_dict["estimator_optimizer"] = self.alg.estimator_optimizer.state_dict()
         if self.distributed:
@@ -456,18 +532,46 @@ class OnPolicyRunner:
         if self.empirical_normalization:
             saved_dict["obs_norm_state_dict"] = self.obs_normalizer.state_dict()
             saved_dict["critic_obs_norm_state_dict"] = self.critic_obs_normalizer.state_dict()
-        torch.save(saved_dict, path)
+        if vars(self).get("gait_budget"):
+            temporary = str(path)+".partial"
+            torch.save(saved_dict, temporary)
+            os.replace(temporary,path)
+        else:
+            torch.save(saved_dict, path)
 
         # Upload model to external logging service
         if self.logger_type in ["neptune"]:
             self.writer.save_model(path, self.current_learning_iteration)
 
-    def load(self, path: str, load_optimizer: bool = True, pretrained: bool = False):
+    def load(self, path: str, load_optimizer: bool = True, pretrained: bool = False, *, reset_curriculum=False):
         loaded_dict = torch.load(path, map_location=self.device if self.distributed else None, weights_only=False)
-        if isinstance(self.alg.actor_critic, CTSActorCritic):
+        if getattr(self.alg.actor_critic, "is_cts", False):
             if self.alg.actor_critic.latent_norm != loaded_dict["cts_norm"]:
                 raise ValueError("Checkpoint and policy latent normalization differ")
             self.tot_timesteps = loaded_dict.get("cts_steps", 0)
+        if isinstance(self.alg.actor_critic, PerceptiveCTSActorCritic):
+            net = self.alg.actor_critic
+            expected = {
+                "v4_contract": net.v4_contract,
+                "v4_blind": net.blind,
+                "v4_scan_encoder": net.scan_encoder_type,
+                "v4_latent_dim": net.latent_dim,
+                "v4_grid_ordering": net.grid_ordering,
+            }
+            for key, value in expected.items():
+                if loaded_dict.get(key) != value:
+                    raise ValueError(
+                        f"Incompatible V4 checkpoint {key}: saved={loaded_dict.get(key)!r} != expected={value!r}"
+                    )
+        # Playback loads only model weights and may use a smaller fixed terrain.
+        if self.log_dir is not None or load_optimizer or reset_curriculum:
+            state = loaded_dict.get("curriculum_state")
+            term = v2_term(self.env)
+            if term and term.v2_signature.get("kind") == "gait_v3":
+                from loco_rl.curriculum_checkpoint import migrate_gait
+                state = migrate_gait(state, term.v2_signature, Path(path).parent/"params/env.yaml",
+                                     loaded_dict["iter"])
+            restore_curriculum(self.env, state, self.distributed, reset_curriculum)
         # -- Load PPO model
         if not pretrained:
             self.alg.actor_critic.load_state_dict(loaded_dict["model_state_dict"])

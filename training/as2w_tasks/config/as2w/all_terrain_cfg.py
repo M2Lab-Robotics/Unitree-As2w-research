@@ -107,6 +107,24 @@ class AllTerrainEnvCfg(HistoryLocomotionEnvCfg):
 
 
 @configclass
+class StairForwardEnvCfg(AllTerrainEnvCfg):
+    """Change only the command distribution on ascending stairs."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.commands.base_velocity.class_type = all_terrain.StairForwardCommand
+
+
+@configclass
+class FlatStopEnvCfg(AllTerrainEnvCfg):
+    """S ablation. Keep posture rewards, command sampling and all weights unchanged."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.rewards.standing_motion.params["include_flat_stops"] = True
+
+
+@configclass
 class AllTerrainPlayEnvCfg(AllTerrainEnvCfg):
     def __post_init__(self):
         super().__post_init__()

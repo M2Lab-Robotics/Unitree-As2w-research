@@ -23,11 +23,11 @@
 
 `TrackingTerrainCurriculum` 会分项上报复杂地形平均等级、各非平地子地形等级、站立/平地移动/复杂地形三组跟踪率、六个运动模式（前进/倒退/横移/转向/混合/停稳）的**逐帧**跟踪率（EMA，由 `BalancedVelocityCommand._update_metrics()` 按每步真实 `command_mode` 累计，不混杂切指令前后成绩）及复杂地形失败率。Actor 仍为 6×57 维历史输入、16 维动作，critic 仍为 255 维，网络结构、动作顺序、滤波和策略周期保持与检查点一致。PPO 熵系数调回 `0.005` 抑制动作噪声膨胀；通过 `as2w.py train --reset-optimizer` 续训时，只恢复模型与估计器权重，重置优化器动量并使用 `config.yaml` 中配置的初始学习率 `0.0005`。
 
-从仓库根目录用 tmux 启动（通过 `training/resume_allterrain_6gpu.sh` 统一委托给 `as2w.py` + `experiments/him-allterrain/config.yaml`），共 6 张 GPU、每卡 1024 个环境：
+从仓库根目录用 tmux 启动（通过 `experiments/archive/him-allterrain/resume_allterrain_6gpu.sh` 统一委托给 `as2w.py` + `experiments/archive/him-allterrain/config.yaml`），共 6 张 GPU、每卡 1024 个环境：
 
 ```bash
 tmux new-session -d -s as2w-allterrain -c "$PWD" \
-  bash -o pipefail -c 'bash training/resume_allterrain_6gpu.sh 2>&1 | tee outputs/allterrain_v2_6gpu.log'
+  bash -o pipefail -c 'bash experiments/archive/him-allterrain/resume_allterrain_6gpu.sh 2>&1 | tee outputs/allterrain_v2_6gpu.log'
 tmux set-option -t as2w-allterrain remain-on-exit on
 tmux attach -t as2w-allterrain
 ```

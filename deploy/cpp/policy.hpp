@@ -22,9 +22,11 @@ struct Output {
 };
 class Policy {
 public:
-    Policy(const std::filesystem::path& model, const std::filesystem::path& config);
+    explicit Policy(const std::filesystem::path& model_or_dir, const std::filesystem::path& config = {});
     Output step(const Vec16& q, const Vec16& dq, const Quat& quaternion, const Vec3& gyro, const Vec3& command = Vec3{});
     void reset();
+    size_t history_frames() const { return history_frames_; }
+    size_t input_size() const { return model_->input_size(); }
     double control_dt() const { return cfg_.at("control_dt").get<double>(); }
     const std::string& model_hash() const { return model_hash_; }
     const std::string& config_hash() const { return config_hash_; }
@@ -33,6 +35,9 @@ public:
 private:
     Json cfg_;
     std::unique_ptr<InferenceRuntime::ONNXModel> model_;
+    size_t history_frames_ = 1;
+    std::vector<float> history_;
+    bool history_initialized_ = false;
     Vec16 default_pos_, scale_, lower_, upper_, alpha_, filtered_{};
     std::array<float,16> previous_{};
     std::string model_hash_, config_hash_;

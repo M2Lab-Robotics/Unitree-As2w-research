@@ -1,0 +1,10 @@
+task: AS2W-CTS-V4-Blind-v0
+play_task: AS2W-CTS-V4-Blind-Play-v0
+num_envs: 2048
+max_iterations: 15000
+seed: 42
+ppo:
+  learning_rate: 0.0005
+  entropy_coef: 0.005
+  cts_mirror_coef: 0.5
+  cts_mirror_distill: true

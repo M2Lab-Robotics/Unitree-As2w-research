@@ -1,5 +1,6 @@
 """Deterministic fixed-terrain, fixed-command benchmark for HIM and CTS checkpoints."""
 import argparse
+import itertools
 import json
 import math
 from pathlib import Path
@@ -76,8 +77,17 @@ def parse_args(argv=None, benchmark=False):
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--modes", default="standing,forward,reverse,lateral,turning",
-                        help="Comma-separated preset command modes")
+                        help="Comma-separated presets: standing, forward, reverse, lateral, turning"
+                             + (", stop (flat only)" if benchmark else ""))
     if benchmark:
+        policy = parser.add_mutually_exclusive_group()
+        policy.add_argument("--teacher", action="store_true", help="Evaluate only the privileged CTS teacher")
+        policy.add_argument("--paired", action="store_true", help="Run student and teacher with paired resets")
+        parser.add_argument("--seeds", nargs="+", type=int, help="Reset seeds on the same scene (built with --seed)")
+        parser.add_argument("--step-height", type=float, help="Override stair height in metres")
+        parser.add_argument("--step-width", type=float, help="Override stair tread depth in metres")
+        parser.add_argument("--stop-at", type=float, default=3., help="Seconds of forward motion before stop mode brakes")
+        parser.add_argument("--push-at", type=float, help="Apply a 0.3 m/s lateral impulse while stationary")
         parser.add_argument("--terrain", required=True, choices=(
             "flat", "rough", "slope", "slope_inv", "blocks", "wide_stairs", "wide_stairs_inv",
             "narrow_stairs", "narrow_stairs_inv"))
@@ -89,12 +99,25 @@ def parse_args(argv=None, benchmark=False):
         parser.error("Stair trials require the forward preset")
     if not benchmark and (args.num_envs < 20 or args.num_envs % 20 != 0):
         parser.error("--num-envs must be a positive multiple of 20")
-    if args.duration_s <= 0:
+    if not math.isfinite(args.duration_s) or args.duration_s <= 0:
         parser.error("--duration-s must be positive")
     modes = [m.strip() for m in args.modes.split(",") if m.strip()]
-    unknown = [m for m in modes if m not in COMMAND_PRESETS]
+    if benchmark:
+        for size in (args.step_width, args.step_height):
+            if size is not None and ("stairs" not in args.terrain or not 0 < size <= 1.):
+                parser.error("Stair dimensions must be in (0, 1] m and require a stair terrain")
+        if "stop" in modes and (args.terrain != "flat" or not 0 < args.stop_at < args.duration_s):
+            parser.error("stop requires flat terrain and 0 < --stop-at < --duration-s")
+        if args.push_at is not None:
+            earliest = args.stop_at if "stop" in modes else 0.
+            if (args.terrain != "flat" or not set(modes) <= {"standing", "stop"}
+                    or not earliest <= args.push_at < args.duration_s - 2.):
+                parser.error("--push-at needs a flat standing/stop trial with over 2 s left after the push")
+    unknown = [m for m in modes if m not in COMMAND_PRESETS and not (benchmark and m == "stop")]
     if not modes or unknown:
         parser.error(f"Unknown modes: {unknown}. Choices: {', '.join(COMMAND_PRESETS)}")
+    if len(set(modes)) != len(modes):
+        parser.error("Specify each mode once")
     args.mode_list = modes
     return args
 
@@ -123,6 +146,8 @@ def main(benchmark=False):
 
         cfg = AllTerrainPlayEnvCfg()
         cts = "student_encoder.0.weight" in weights
+        if benchmark and (args.teacher or args.paired) and not cts:
+            raise ValueError("Teacher diagnostics require a CTS checkpoint")
         agent = AllTerrainCTSRunnerCfg() if cts else AllTerrainRunnerCfg()
         if cts:
             agent.policy.latent_norm = checkpoint["cts_norm"]
@@ -130,6 +155,7 @@ def main(benchmark=False):
                 agent.policy.teacher_obs_mode = "full"
         task = "AS2W-AllTerrain-CTS-Play-v0" if cts else "AS2W-AllTerrain-HIM-Play-v0"
         cfg.seed = args.seed
+        cfg.sim.device = args.device
         cfg.scene.num_envs = args.num_envs
         cfg.episode_length_s = max(cfg.episode_length_s, args.duration_s + 1.0)
         gen = cfg.scene.terrain.terrain_generator
@@ -146,7 +172,7 @@ def main(benchmark=False):
         cfg.curriculum.terrain_levels.params["advance"] = False
 
         if benchmark:
-            from training.scripts.eval_benchmark import Trial, configure
+            from training.scripts.eval_benchmark import Trial, Diagnostics, configure
             configure(cfg, args)
         env = AS2WVecEnvWrapper(gym.make(task, cfg=cfg))
         sim = env.unwrapped
@@ -167,12 +193,19 @@ def main(benchmark=False):
         steps = math.ceil(args.duration_s / sim.step_dt)
         std_sq = 0.28 ** 2
 
-        results = {}
+        seeds = (args.seeds if benchmark else None) or [args.seed]
+        roles = ["student" if cts else "him"]
+        if benchmark and (args.teacher or args.paired):
+            roles = ["student", "teacher"] if args.paired else ["teacher"]
+        teacher_mask = torch.ones(sim.num_envs, dtype=torch.bool, device=sim.device)
         with torch.inference_mode():
-            for mode in args.mode_list:
-                torch.manual_seed(args.seed)
-                obs, _ = env.reset()
-                target = torch.tensor(COMMAND_PRESETS[mode], device=sim.device, dtype=torch.float32)
+            for seed, role, mode in itertools.product(seeds, roles, args.mode_list):
+                if mode == args.mode_list[0]:
+                    results = {}
+                torch.manual_seed(seed)
+                obs, extras = env.reset()
+                preset = "forward" if mode == "stop" else mode
+                target = torch.tensor(COMMAND_PRESETS[preset], device=sim.device, dtype=torch.float32)
                 active = torch.ones(sim.num_envs, device=sim.device, dtype=torch.bool)
                 err_xy = torch.zeros(sim.num_envs, device=sim.device)
                 err_yaw = torch.zeros(sim.num_envs, device=sim.device)
@@ -187,19 +220,30 @@ def main(benchmark=False):
                 commands = target.expand(sim.num_envs, 3).clone()
                 if benchmark:
                     trial = Trial(sim, args)
+                    diagnostics = Diagnostics(sim, args, mode, trial)
                     scale = target.new_tensor(snapshot["commands_scale"])
                     command_history = (commands * scale).unsqueeze(1).repeat(1, 6, 1)
                 for tick in range(steps):
                     if benchmark:
+                        if mode == "stop" and tick >= diagnostics.stop_tick:
+                            commands.zero_()
+                        if tick == diagnostics.push_tick:
+                            diagnostics.push(active)
                         if trial.stairs:
                             commands[trial.hold > 0] = 0.
                         command_history = command_history.roll(1, dims=1)
                         command_history[:, 0] = commands * scale
                         obs.view(sim.num_envs, 6, 57)[:, :, 6:9] = command_history
                     command_term.vel_command_b[:] = commands
-                    command_term.is_standing_env[:] = (mode == "standing")
-                    actions = policy(obs)
-                    obs, _, dones, _ = env.step(actions)
+                    command_term.is_standing_env[:] = commands.eq(0).all(dim=1)
+                    if role == "teacher":
+                        # Both inputs are from reset or the previous step, before advancing physics.
+                        critic = extras["observations"]["critic"].clone()
+                        critic[:, 6:9] = command_history[:, 0]
+                        actions = policy((obs, critic, teacher_mask))
+                    else:
+                        actions = policy(obs)
+                    obs, _, dones, extras = env.step(actions)
                     if benchmark:
                         # env.step auto-resets done environments. Never score reset states.
                         ended = dones.bool() & active
@@ -232,6 +276,7 @@ def main(benchmark=False):
                                 oob[ended] = term_mgr.get_term("terrain_out_of_bounds")[ended].bool()
                             active[ended] = False
                     if benchmark:
+                        diagnostics.record(active, tick, commands)
                         trial.update(active, oob, tick + 1)
                     prev_action = actions
                     if not active.any():
@@ -246,15 +291,17 @@ def main(benchmark=False):
 
                 if benchmark:
                     results[mode]["trial"] = trial.report(fell, oob)
+                    results[mode]["diagnostics"] = diagnostics.report()
 
-        print("ALLTERRAIN_EVAL", json.dumps({
-            "checkpoint": str(args.checkpoint),
-            "level": args.level,
-            "num_envs": args.num_envs,
-            "duration_s": args.duration_s,
-            "seed": args.seed,
-            "modes": results,
-        }))
+                if mode == args.mode_list[-1]:
+                    print("ALLTERRAIN_EVAL", json.dumps({
+                        "checkpoint": str(args.checkpoint),
+                        "level": args.level, "terrain": getattr(args, "terrain", "mixed"),
+                        "num_envs": args.num_envs, "role": role,
+                        "duration_s": args.duration_s,
+                        "seed": seed, "scene_seed": args.seed,
+                        "modes": results,
+                    }), flush=True)
     except Exception:
         import traceback
         traceback.print_exc()

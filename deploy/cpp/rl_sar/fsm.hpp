@@ -132,7 +132,8 @@ public:
         {
             std::string type = factory->GetType();
             factories_[type] = factory;
-            std::cout << LOGGER::INFO << "[FSMManager] Registered type: " << type << std::endl;
+            // Registration runs before main, including during JSON-only policy replay.
+            std::clog << LOGGER::INFO << "[FSMManager] Registered type: " << type << std::endl;
         }
     }
 

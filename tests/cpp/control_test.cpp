@@ -2,13 +2,78 @@
 #include "rl_sar/rl_context.hpp"
 #include "hg_command.hpp"
 #include "motion_restore.hpp"
+#include <algorithm>
 #include <iostream>
 
 using namespace as2w;
+
+template<size_t N>
+static std::array<double,N> values(const Json& state, const char* key) {
+    const auto& data=state.at(key);
+    require(data.is_array() && data.size()==N, std::string("Invalid vector: ")+key);
+    for (const auto& v:data) require(v.is_number(), std::string("Invalid element: ")+key);
+    return data.get<std::array<double,N>>();
+}
+
+// Pure policy replay for Python/C++ equivalence checks. No hardware or FSM required.
+static int replay(Policy& policy) {
+    const auto states=Json::parse(std::cin);
+    require(states.is_array() && !states.empty(), "Expected a non-empty array of states");
+    Json outputs=Json::array();
+    for (const auto& state:states) {
+        if (state.value("reset",false)) policy.reset();
+        const auto out=policy.step(values<16>(state,"q"),values<16>(state,"dq"),
+                                   values<4>(state,"quaternion"),values<3>(state,"gyro"),
+                                   values<3>(state,"command"));
+        outputs.push_back({{"observation",out.observation},{"raw_action",out.raw_action},
+                           {"q_des",out.q_des},{"dq_des",out.dq_des}});
+    }
+    std::cout<<outputs.dump()<<'\n';
+    return 0;
+}
+
+static void check_first_frame(const Policy& policy,const Output& out) {
+    require(out.observation.size()==policy.input_size() && policy.input_size()==57*policy.history_frames(),
+            "Policy input size mismatch");
+    for (size_t i=41;i<57;++i) require(out.observation[i]==0,"Previous action was not reset");
+    for (size_t offset=57;offset<out.observation.size();offset+=57)
+        require(std::equal(out.observation.begin(),out.observation.begin()+57,out.observation.begin()+offset),
+                "First observation was not repeated across all history slots");
+}
+
+static void check_history(Policy& policy) {
+    Output previous,first;
+    for (int t=0;t<10;++t) {
+        const auto out=policy.step(policy.default_pos(),Vec16{},Quat{1,0,0,0},Vec3{.1*t,0,0});
+        if (!t) {
+            check_first_frame(policy,out);
+            first=out;
+        } else {
+            require(out.observation[0]!=previous.observation[0],"Newest observation must come first");
+            require(std::equal(out.observation.begin()+57,out.observation.end(),previous.observation.begin()),
+                    "Incorrect observation window shift");
+        }
+        previous=out;
+    }
+    policy.reset();
+    const auto clean=policy.step(policy.default_pos(),Vec16{},Quat{1,0,0,0},Vec3{});
+    check_first_frame(policy,clean);
+    require(clean.observation==first.observation && clean.q_des==first.q_des && clean.dq_des==first.dq_des,
+            "History or filter survived warm-up reset");
+    // Deliberately leave the policy dirty to exercise InitRL at the FSM boundary.
+    policy.step(policy.default_pos(),Vec16{},Quat{1,0,0,0},Vec3{1.,0,0});
+}
+
 int main(int argc,char** argv) {
     try {
+        if (argc>1 && std::string(argv[1])=="--json") {
+            require(argc==3 || argc==4, "Usage: as2w_control_test --json DIR|policy.onnx [policy.yaml]");
+            Policy policy(argv[2],argc==4 ? argv[3] : "");
+            return replay(policy);
+        }
         require(argc==4,"Provide policy, config and hardware");
         Policy policy(argv[1],argv[2]);
+        check_history(policy);
         Json hw=yaml_json(YAML::LoadFile(argv[3]));
         validate_execution(hw,policy.config());
         Mapping mapping(hw);
@@ -41,13 +106,20 @@ int main(int argc,char** argv) {
         for (size_t i=0;i<12;++i) require(std::abs(rl.robot_command.motor_command.q[i]-policy.default_pos()[i])<1e-5,"GetUp target differs from AS2W export");
         step(Input::Gamepad::RB_DPadUp); step();
         require(name()=="RLFSMStateRLLocomotion" && rl.inferences==1,"RL transition/inference failed");
-        for (size_t i=41;i<57;++i) require(rl.output.observation[i]==0,"Policy history was not reset at enable");
+        check_first_frame(policy,rl.output);
         step(Input::Gamepad::B); step();
         require(name()=="RLFSMStateGetDown","Return transition failed");
         for (int i=0;i<1200;++i) step();
         require(name()=="RLFSMStatePassive","Return to measured start pose did not finish");
         // Return target is the captured initial pose, not a copied Go2W lying pose.
         for (size_t i=0;i<12;++i) require(std::abs(rl.robot_command.motor_command.q[i]-initial[i])<1e-5,"Return used an unmeasured pose");
+        const auto before=rl.inferences;
+        rl.robot_state.imu.gyroscope[0]=.5f;
+        step(Input::Gamepad::A); step();
+        for (int i=0;i<1200;++i) step();
+        step(Input::Gamepad::RB_DPadUp); step();
+        require(name()=="RLFSMStateRLLocomotion" && rl.inferences==before+1,"RL re-entry failed");
+        check_first_frame(policy,rl.output);
         auto target=rl.robot_command;
         for (size_t i=0;i<16;++i) { target.motor_command.kp[i]=1000; target.motor_command.q[i]=10000; }
         Vec16 torque{};

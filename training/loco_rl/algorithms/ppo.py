@@ -54,6 +54,9 @@ class PPO:
         clip_value_max: float | None = None,
         *,
         distributed: bool = False,
+        cts_mirror_coef=0.0,
+        cts_mirror_distill=False,
+        mirror_rays=None,
     ):
         self.distributed = distributed
         if distributed:
@@ -105,7 +108,16 @@ class PPO:
         if self.distributed:
             broadcast_module(self.actor_critic)
         # Create optimizer
-        self.cts = isinstance(self.actor_critic, CTSActorCritic)
+        self.cts = bool(getattr(self.actor_critic, "is_cts", False))
+        self.mirror = None
+        self.cts_mirror_coef = cts_mirror_coef
+        self.cts_mirror_distill = cts_mirror_distill
+        if cts_mirror_coef or cts_mirror_distill:
+            from loco_rl.cts_mirror import Mirror
+            if not self.cts or cts_mirror_coef < 0 or mirror_rays is None:
+                raise ValueError("CTS mirror requires CTS and scanner coordinates")
+            self.mirror = Mirror(mirror_rays, device)
+            self.mirror_stats = torch.zeros(2, 3, device=device)
         if self.cts and self.symmetry:
             raise ValueError("CTS requires unaugmented role-aligned samples")
         self.estimator_optimizer = None
@@ -216,6 +228,15 @@ class PPO:
         if self.distributed and normalize_rollout:
             self.storage.advantages.copy_(global_standardize(self.storage.advantages))
 
+    def mirror_loss(self, history, critic, mask, mean):
+        other = self.actor_critic._actor_mean((self.mirror(history), self.mirror(critic), mask))
+        error = (other - self.mirror(mean)).square()
+        with torch.no_grad():
+            per_row = torch.stack((error[:, :12].mean(1), error[:, 12:].mean(1),
+                                   torch.ones_like(error[:, 0])), 1)
+            self.mirror_stats += torch.stack((mask, ~mask)).float() @ per_row
+        return error.mean()
+
     def _fit_student(self):
         # Both observations are captured before step(), including on terminal transitions.
         history = self.storage.observations
@@ -227,9 +248,13 @@ class PPO:
         self.optimizer.zero_grad(set_to_none=True)
         permutation = torch.randperm(len(history), device=self.device)
         for idx in permutation.tensor_split(self.num_mini_batches):
+            h, c = history[idx], critic[idx]
+            if self.cts_mirror_distill:
+                h = torch.cat((h, self.mirror(h)))
+                c = torch.cat((c, self.mirror(c)))
             with torch.no_grad():
-                target = self.actor_critic.teacher_code(critic[idx])
-            loss = nn.functional.mse_loss(self.estimator(history[idx]), target)
+                target = self.actor_critic.teacher_code(c)
+            loss = nn.functional.mse_loss(self.estimator(h), target)
             self.estimator_optimizer.zero_grad(set_to_none=True)
             loss.backward()
             if self.distributed:
@@ -280,6 +305,8 @@ class PPO:
         velocity_loss_fn = getattr(self.actor_critic, "velocity_estimation_loss", None)
         self.mean_velocity_loss = 0.0 if velocity_loss_fn is not None else None
 
+        if self.mirror is not None:
+            self.mirror_stats.zero_()
         if self.cts:
             self.role_stats = torch.zeros(2, 3, device=self.device)
         # generator for mini batches
@@ -443,6 +470,8 @@ class PPO:
             #     continue
 
             # Symmetry loss
+            if self.cts_mirror_coef:
+                loss = loss + self.cts_mirror_coef * self.mirror_loss(obs_batch, critic_obs_batch, roles[0], mu_batch)
             if self.symmetry:
                 # obtain the symmetric actions
                 # if we did augmentation before then we don't need to augment again

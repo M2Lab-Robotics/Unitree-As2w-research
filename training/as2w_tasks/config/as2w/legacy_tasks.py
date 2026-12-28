@@ -1,0 +1,26 @@
+"""Archived task names. Resolve historical configs only when requested."""
+
+LEGACY_TASKS = {
+    "AS2W-AllTerrain-CTS-v0": ("all_terrain_cfg:AllTerrainEnvCfg", "AllTerrainCTSRunnerCfg"),
+    "AS2W-AllTerrain-CTS-Stop-v0": ("all_terrain_cfg:FlatStopEnvCfg", "AllTerrainCTSRunnerCfg"),
+    "AS2W-AllTerrain-CTS-Forward-v0": ("all_terrain_cfg:StairForwardEnvCfg", "AllTerrainCTSRunnerCfg"),
+    "AS2W-AllTerrain-CTS-Play-v0": ("all_terrain_cfg:AllTerrainPlayEnvCfg", "AllTerrainCTSRunnerCfg"),
+    "AS2W-AllTerrain-HIM-v0": ("all_terrain_cfg:AllTerrainEnvCfg", "AllTerrainRunnerCfg"),
+    "AS2W-AllTerrain-HIM-Play-v0": ("all_terrain_cfg:AllTerrainPlayEnvCfg", "AllTerrainRunnerCfg"),
+    "AS2W-Stable-HIM-v0": ("stable_cfg:StableEnvCfg", "RoughRunnerCfg"),
+    "AS2W-Stable-HIM-Play-v0": ("stable_cfg:StablePlayEnvCfg", "RoughRunnerCfg"),
+    "AS2W-Stable-MLP-v0": ("stable_cfg:StableMlpEnvCfg", "LocomotionPPORunnerCfg"),
+    "AS2W-Stable-MLP-Play-v0": ("stable_cfg:StableMlpPlayEnvCfg", "LocomotionPPORunnerCfg"),
+    "AS2W-Rough-MLP-v0": ("rough_cfg:RoughMlpEnvCfg", "LocomotionPPORunnerCfg"),
+    "AS2W-Rough-MLP-Play-v0": ("rough_cfg:RoughMlpPlayEnvCfg", "LocomotionPPORunnerCfg"),
+    "AS2W-Rough-HIM-v0": ("rough_cfg:RoughEnvCfg", "RoughRunnerCfg"),
+    "AS2W-Rough-HIM-Play-v0": ("rough_cfg:RoughPlayEnvCfg", "RoughRunnerCfg"),
+    "AS2W-Flat-v0": ("locomotion_env_cfg:LocomotionEnvCfg", "LocomotionPPORunnerCfg"),
+    "AS2W-Flat-Play-v0": ("locomotion_env_cfg:LocomotionPlayEnvCfg", "LocomotionPPORunnerCfg"),
+    "AS2W-Flat-HIM-v0": ("locomotion_env_cfg:HistoryLocomotionEnvCfg", "HistoryLocomotionPPORunnerCfg"),
+    "AS2W-Flat-HIM-Play-v0": ("locomotion_env_cfg:HistoryLocomotionPlayEnvCfg", "HistoryLocomotionPPORunnerCfg"),
+    "AS2W-Stairs-HIM-v0": ("locomotion_env_cfg:StairsHistoryLocomotionEnvCfg", "StairsHistoryLocomotionPPORunnerCfg"),
+    "AS2W-Stairs-HIM-Play-v0": ("locomotion_env_cfg:StairsHistoryLocomotionPlayEnvCfg", "StairsHistoryLocomotionPPORunnerCfg"),
+    "AS2W-Step-HIM-v0": ("locomotion_env_cfg:SingleStepHistoryLocomotionEnvCfg", "SingleStepHistoryLocomotionPPORunnerCfg"),
+    "AS2W-Step-HIM-Play-v0": ("locomotion_env_cfg:SingleStepHistoryLocomotionPlayEnvCfg", "SingleStepHistoryLocomotionPPORunnerCfg"),
+}

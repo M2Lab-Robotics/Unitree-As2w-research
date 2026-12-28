@@ -1,0 +1,31 @@
+<mujoco model="AS2W stairs 16 cm sealed">
+  <include file="as2w.xml" />
+  <worldbody>
+    <geom name="floor" type="plane" size="0 0 0.05" />
+    <geom type="box" size="0.17 1 0.08" pos="1.295 0 0.080" />
+    <geom type="box" size="0.17 1 0.08" pos="1.635 0 0.240" />
+    <geom type="box" size="0.17 1 0.08" pos="1.975 0 0.400" />
+    <geom type="box" size="0.17 1 0.08" pos="2.315 0 0.560" />
+    <geom type="box" size="0.17 1 0.08" pos="2.655 0 0.720" />
+    <geom type="box" size="0.17 1 0.08" pos="2.995 0 0.880" />
+    <geom type="box" size="0.17 1 0.08" pos="3.335 0 1.040" />
+    <geom type="box" size="0.17 1 0.08" pos="3.675 0 1.200" />
+    <geom type="box" size="0.17 1 0.08" pos="4.015 0 1.360" />
+    <geom type="box" size="0.17 1 0.08" pos="4.355 0 1.520" />
+    <geom type="box" size="0.17 1 0.08" pos="4.695 0 1.680" />
+    <geom type="box" size="0.17 1 0.08" pos="5.035 0 1.840" />
+    <geom type="box" size="0.17 1 0.08" pos="5.375 0 2.000" />
+    <geom type="box" size="0.17 1 0.08" pos="5.715 0 2.160" />
+    <geom type="box" size="0.17 1 0.08" pos="6.055 0 2.320" />
+    <geom type="box" size="0.17 1 0.08" pos="6.395 0 2.480" />
+    <geom type="box" size="0.17 1 0.08" pos="6.735 0 2.640" />
+    <geom type="box" size="0.17 1 0.08" pos="7.075 0 2.800" />
+    <geom type="box" size="0.17 1 0.08" pos="7.415 0 2.960" />
+    <geom type="box" size="0.17 1 0.08" pos="7.755 0 3.120" />
+    <geom type="box" size="0.17 1 0.08" pos="8.095 0 3.280" />
+    <geom type="box" size="0.17 1 0.08" pos="8.435 0 3.440" />
+    <geom type="box" size="0.17 1 0.08" pos="8.775 0 3.600" />
+    <geom type="box" size="0.17 1 0.08" pos="9.115 0 3.760" />
+    <geom type="box" size="0.17 1 0.08" pos="9.455 0 3.920" />
+  </worldbody>
+</mujoco>

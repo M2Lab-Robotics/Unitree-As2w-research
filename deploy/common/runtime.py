@@ -26,35 +26,44 @@ def gravity_in_body(quaternion):
 
 
 class PolicyRuntime:
-    def __init__(self, policy_path, config, *, allow_history=False):
+    def __init__(self, policy_path, config, *, allow_history=True):
         import onnxruntime as ort
         self.config = config
         policy_path = Path(policy_path)
         metadata = json.loads(policy_path.with_suffix(".json").read_text())
-        if metadata["config_sha256"] != config_digest(config):
+        if not isinstance(metadata, dict) or metadata.get("config_sha256") != config_digest(config):
             raise ValueError("Policy metadata and deployment configuration differ")
-        if metadata["policy_sha256"] != hashlib.sha256(policy_path.read_bytes()).hexdigest():
+        if metadata.get("policy_sha256") != hashlib.sha256(policy_path.read_bytes()).hexdigest():
             raise ValueError("Policy file checksum differs from its metadata")
         self.history_frames = metadata.get("history_frames", 1)
         if type(self.history_frames) is not int:
             raise ValueError("Invalid AS2W history frame count")
-        if self.history_frames != 1:
+        if self.history_frames == 1:
+            if "history_order" in metadata or "history_initialization" in metadata:
+                raise ValueError("Unexpected history metadata for single-frame policy")
+        else:
             if not allow_history:
-                raise ValueError("History policies require the MuJoCo runtime")
+                raise ValueError("History policies disabled by caller")
             if (self.history_frames != HISTORY_FRAMES
                     or metadata.get("history_order") != "newest_to_oldest"
                     or metadata.get("history_initialization") != "repeat_first_frame"):
                 raise ValueError("Invalid AS2W history observation contract")
-        input_size = config["num_observations"] * self.history_frames
-        if metadata.get("inputs", input_size) != input_size:
+        self.input_size = config["num_observations"] * self.history_frames
+        # Legacy single-frame exports recorded only the two checksums.
+        width = metadata.get("inputs", 57 if "history_frames" not in metadata else None)
+        if type(width) is not int or width != self.input_size:
             raise ValueError("Policy metadata input width differs from the observation contract")
+        if type(metadata.get("outputs", 16)) is not int or metadata.get("outputs", 16) != 16:
+            raise ValueError("Policy metadata output width must be 16")
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 1
         opts.inter_op_num_threads = 1
         self.session = ort.InferenceSession(str(policy_path), opts, providers=["CPUExecutionProvider"])
         inputs, outputs = self.session.get_inputs(), self.session.get_outputs()
-        if len(inputs) != 1 or len(outputs) != 1 or inputs[0].shape != [1, input_size] or outputs[0].shape != [1, 16]:
-            raise ValueError(f"Expected an ONNX policy [1,{input_size}] -> [1,16]")
+        if (len(inputs) != 1 or len(outputs) != 1 or inputs[0].shape != [1, self.input_size]
+                or outputs[0].shape != [1, 16] or inputs[0].type != "tensor(float)"
+                or outputs[0].type != "tensor(float)"):
+            raise ValueError(f"Expected a float32 ONNX policy [1,{self.input_size}] -> [1,16]")
         self.input_name = inputs[0].name
         self.reset()
 

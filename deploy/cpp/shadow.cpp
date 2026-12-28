@@ -65,13 +65,14 @@ struct StateBuffer {
 };
 
 static int run(const std::map<std::string,std::string>& args) {
-    Policy policy(args.at("--policy"),args.at("--config"));
+    Policy policy(args.at("--policy"), args.count("--config") ? args.at("--config") : "");
     auto hw_json=yaml_json(YAML::LoadFile(args.at("--hardware")));
     Mapping hw(hw_json);
     const bool live=args.count("--interface");
     const double duration=args.count("--seconds") ? std::stod(args.at("--seconds")) : 15;
     require(std::isfinite(duration) && duration>0, "seconds must be positive and finite");
     Json report={{"mode",live ? "cpp_shadow" : "cpp_replay"},{"reason","completed"},
+                 {"history_frames",policy.history_frames()},{"input_size",policy.input_size()},
                  {"commands_published",0},{"actuation_validated",false},
                  {"hardware_verified",hw_json.value("verified",false)},
                  {"policy_sha256",policy.model_hash()},{"config_sha256",policy.config_hash()}};
@@ -193,7 +194,7 @@ int main(int argc,char** argv) {
         for (int i=1;i<argc;++i) {
             const std::string key=argv[i];
             if (key=="--help") {
-                std::cout<<"as2w_shadow --policy policy.onnx --config policy.yaml --hardware hardware.local.yaml "
+                std::cout<<"as2w_shadow --policy DIR|policy.onnx [--config policy.yaml] --hardware hardware.local.yaml "
                            "(--interface ROBOT_INTERFACE [--seconds 15] | --replay states.jsonl)\n"
                            "Read-only HG domain 0; zero velocity commands; no motor publisher.\n";
                 return 0;
@@ -201,7 +202,7 @@ int main(int argc,char** argv) {
             require(std::set<std::string>{"--policy","--config","--hardware","--interface","--seconds","--replay"}.count(key) && i+1<argc,"Unknown or incomplete option: "+key);
             require(!args.count(key),"Duplicated option: "+key); args[key]=argv[++i];
         }
-        for (auto key:{"--policy","--config","--hardware"}) require(args.count(key),std::string("Missing ")+key);
+        for (auto key:{"--policy","--hardware"}) require(args.count(key),std::string("Missing ")+key);
         require(args.count("--interface")+args.count("--replay")==1,"Select interface or replay");
         return run(args);
     } catch (const std::exception& e) {

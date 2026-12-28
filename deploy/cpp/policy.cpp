@@ -66,7 +66,10 @@ Vec16 vector16(const Json& config, const std::string& key) {
     for (size_t i=0;i<16;++i) { require(std::isfinite(values[i]), "Non-finite "+key); result[i]=values[i]; }
     return result;
 }
-Policy::Policy(const std::filesystem::path& model, const std::filesystem::path& config) {
+Policy::Policy(const std::filesystem::path& model_or_dir, const std::filesystem::path& config_override) {
+    const auto model = std::filesystem::is_directory(model_or_dir) ? model_or_dir/"policy.onnx" : model_or_dir;
+    require(model.extension()==".onnx" && std::filesystem::is_regular_file(model), "Expected an ONNX file or policy directory");
+    const auto config = config_override.empty() ? model.parent_path()/"policy.yaml" : config_override;
     cfg_=yaml_json(YAML::LoadFile(config.string()));
     auto metadata_path=model; metadata_path.replace_extension(".json");
     const auto metadata=Json::parse(read_file(metadata_path));
@@ -74,7 +77,29 @@ Policy::Policy(const std::filesystem::path& model, const std::filesystem::path& 
     config_hash_=sha256(canonical_json(cfg_));
     require(metadata.at("policy_sha256")==model_hash_, "Policy checksum mismatch");
     require(metadata.at("config_sha256")==config_hash_, "Policy and configuration differ");
-    require(cfg_.at("num_observations")==57 && cfg_.at("num_of_dofs")==16 && cfg_.at("observations_history").empty(), "Expected stateless 57/16 contract");
+    require(cfg_.at("num_observations")==57 && cfg_.at("num_of_dofs")==16 &&
+            cfg_.at("observations_history")==Json::array(), "Expected AS2W 57/16 frame contract");
+    // Legacy single-frame exports may contain only the two hashes.
+    if (metadata.contains("history_frames")) {
+        const auto& frames = metadata.at("history_frames");
+        require(frames.is_number_integer() && (frames==1 || frames==6), "Invalid policy history_frames");
+        history_frames_ = frames.get<size_t>();
+    }
+    const size_t expected_inputs = 57 * history_frames_;
+    if (metadata.contains("history_frames") || metadata.contains("inputs")) {
+        const auto& inputs = metadata.at("inputs");
+        require(inputs.is_number_integer() && inputs==expected_inputs, "Invalid policy inputs");
+    }
+    if (metadata.contains("outputs"))
+        require(metadata.at("outputs").is_number_integer() && metadata.at("outputs")==16, "Invalid policy outputs");
+    if (history_frames_==6) {
+        require(metadata.at("history_order")=="newest_to_oldest" &&
+                metadata.at("history_initialization")=="repeat_first_frame", "Invalid policy history contract");
+        history_.resize(expected_inputs);
+    } else {
+        require(!metadata.contains("history_order") && !metadata.contains("history_initialization"),
+                "Unexpected history metadata for single-frame policy");
+    }
     require(cfg_.at("observations")==Json({"ang_vel","gravity_vec","commands","dof_pos","dof_vel","actions"}), "Observation order mismatch");
     require(cfg_.at("wheel_indices")==Json({12,13,14,15}), "Wheel order mismatch");
     const std::vector<std::string> legs={"FR","FL","RR","RL"};
@@ -94,12 +119,17 @@ Policy::Policy(const std::filesystem::path& model, const std::filesystem::path& 
     for (auto key: {"clip_obs","ang_vel_scale","dof_pos_scale","dof_vel_scale"})
         require(std::isfinite(cfg_.at(key).get<double>()), "Non-finite observation scale");
     require(cfg_.at("clip_obs").get<double>()>0, "Invalid observation clipping");
-    model_=std::make_unique<InferenceRuntime::ONNXModel>(model.string());
+    model_=std::make_unique<InferenceRuntime::ONNXModel>(model.string(), expected_inputs);
 }
-void Policy::reset() { previous_.fill(0); filtered_.fill(0); }
+void Policy::reset() {
+    previous_.fill(0);
+    filtered_.fill(0);
+    std::fill(history_.begin(), history_.end(), 0.f);
+    history_initialized_ = false;
+}
 Output Policy::step(const Vec16& q, const Vec16& dq, const Quat& quat, const Vec3& gyro, const Vec3& command) {
     Output output;
-    output.observation.reserve(57);
+    output.observation.reserve(input_size());
     const double limit=cfg_.at("clip_obs");
     auto append=[&](double x, double scale=1.0) {
         require(std::isfinite(x), "Non-finite observation");
@@ -123,6 +153,18 @@ Output Policy::step(const Vec16& q, const Vec16& dq, const Quat& quat, const Vec
     }
     for (double v: dq) append(v,cfg_.at("dof_vel_scale"));
     for (float v: previous_) append(v);
+    if (history_frames_ > 1) {
+        const auto& frame = output.observation;
+        if (!history_initialized_) {
+            for (size_t offset=0; offset<history_.size(); offset+=57)
+                std::copy(frame.begin(), frame.end(), history_.begin()+offset);
+            history_initialized_ = true;
+        } else {
+            std::copy_backward(history_.begin(), history_.end()-57, history_.end());
+            std::copy(frame.begin(), frame.end(), history_.begin());
+        }
+        output.observation = history_;
+    }
     output.raw_action=model_->forward(output.observation);
     output.q_des=default_pos_;
     for (size_t i=0;i<16;++i) {

@@ -1,6 +1,6 @@
 # CTS 双卡基线
 
-[设计共识](../../agent/consensus/cts-v1.md) · [训练配置](config.yaml) · [实验命名规则](../README.md)
+[设计共识](../../../agent/consensus/cts-v1.md) · [训练配置](config.yaml) · [实验命名规则](../README.md)
 
 目标是验证纯学生策略的盲走能力。保持 HIM 全地形任务的动作、奖励、课程、扰动和 50 Hz 控制频率。教师只在训练和诊断时使用。
 

@@ -236,6 +236,11 @@ def push_by_setting_velocity_subset(
     if push_ids.numel() == 0:
         return
     push_by_setting_velocity(env, push_ids, velocity_range=velocity_range, asset_cfg=asset_cfg)
+    last_push = getattr(env, "_as2w_last_push_step", None)
+    if last_push is None or last_push.shape[0] != env.num_envs:
+        last_push = torch.full((env.num_envs,), -100000, dtype=torch.long, device=env.device)
+        env._as2w_last_push_step = last_push
+    last_push[push_ids] = int(env.common_step_counter)
 
 
 def _sample_vec3(ranges, n: int, num_bodies: int, device: torch.device) -> torch.Tensor:

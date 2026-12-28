@@ -1,0 +1,36 @@
+<mujoco model="AS2W stairs 12 cm">
+  <include file="as2w.xml" />
+  <worldbody>
+    <geom name="floor" type="plane" size="0 0 0.05" />
+    <geom type="box" size="0.14 1 0.06" pos="1.265 0 0.060" />
+    <geom type="box" size="0.14 1 0.06" pos="1.545 0 0.180" />
+    <geom type="box" size="0.14 1 0.06" pos="1.825 0 0.300" />
+    <geom type="box" size="0.14 1 0.06" pos="2.105 0 0.420" />
+    <geom type="box" size="0.14 1 0.06" pos="2.385 0 0.540" />
+    <geom type="box" size="0.14 1 0.06" pos="2.665 0 0.660" />
+    <geom type="box" size="0.14 1 0.06" pos="2.945 0 0.780" />
+    <geom type="box" size="0.14 1 0.06" pos="3.225 0 0.900" />
+    <geom type="box" size="0.14 1 0.06" pos="3.505 0 1.020" />
+    <geom type="box" size="0.14 1 0.06" pos="3.785 0 1.140" />
+    <geom type="box" size="0.14 1 0.06" pos="4.065 0 1.260" />
+    <geom type="box" size="0.14 1 0.06" pos="4.345 0 1.380" />
+    <geom type="box" size="0.14 1 0.06" pos="4.625 0 1.500" />
+    <geom type="box" size="0.14 1 0.06" pos="4.905 0 1.620" />
+    <geom type="box" size="0.14 1 0.06" pos="5.185 0 1.740" />
+    <geom type="box" size="0.14 1 0.06" pos="5.465 0 1.860" />
+    <geom type="box" size="0.14 1 0.06" pos="5.745 0 1.980" />
+    <geom type="box" size="0.14 1 0.06" pos="6.025 0 2.100" />
+    <geom type="box" size="0.14 1 0.06" pos="6.305 0 2.220" />
+    <geom type="box" size="0.14 1 0.06" pos="6.585 0 2.340" />
+    <geom type="box" size="0.14 1 0.06" pos="6.865 0 2.460" />
+    <geom type="box" size="0.14 1 0.06" pos="7.145 0 2.580" />
+    <geom type="box" size="0.14 1 0.06" pos="7.425 0 2.700" />
+    <geom type="box" size="0.14 1 0.06" pos="7.705 0 2.820" />
+    <geom type="box" size="0.14 1 0.06" pos="7.985 0 2.940" />
+    <geom type="box" size="0.14 1 0.06" pos="8.265 0 3.060" />
+    <geom type="box" size="0.14 1 0.06" pos="8.545 0 3.180" />
+    <geom type="box" size="0.14 1 0.06" pos="8.825 0 3.300" />
+    <geom type="box" size="0.14 1 0.06" pos="9.105 0 3.420" />
+    <geom type="box" size="0.14 1 0.06" pos="9.385 0 3.540" />
+  </worldbody>
+</mujoco>

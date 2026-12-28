@@ -25,8 +25,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 import yaml
 
+from deploy.common.runtime import PolicyRuntime
 from deploy.common.remote_controller import KeyMap, RemoteController
-from deploy.common.config import DEFAULT_CONFIG, ROOT, load_config, validate_hardware
+from deploy.common.bundle import resolve_policy_bundle, validate_dds_target
+from deploy.common.config import ROOT, load_config, validate_hardware
 
 DEFAULT_CONTROL_BIN = ROOT / ".deps/build-cpp/as2w_control"
 TRIGGER_CHOICES = ("r1+start", "r1+a", "l1+y", "f1")
@@ -144,7 +146,7 @@ def _run_control_session(cmd: list[str]) -> tuple[int, dict | None, bool]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--policy", type=Path, required=True)
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--config", type=Path, help="Defaults to policy.yaml beside the ONNX file")
     parser.add_argument("--hardware", type=Path, required=True)
     parser.add_argument("--interface", default="enp131s0")
     parser.add_argument("--control-bin", type=Path, default=DEFAULT_CONTROL_BIN)
@@ -165,32 +167,16 @@ def main() -> int:
     parser.add_argument("--domain-id", type=int, default=None)
     args = parser.parse_args()
 
-    if args.sim_bridge:
-        if args.interface != "lo":
-            parser.error("--sim-bridge requires --interface lo")
-        domain_id = 1 if args.domain_id is None else args.domain_id
-        if domain_id <= 0:
-            parser.error("--sim-bridge requires a positive --domain-id")
-    else:
-        if args.interface == "lo":
-            parser.error("Physical robot mode requires a physical network interface")
-        if args.domain_id not in (None, 0):
-            parser.error("--domain-id is only configurable with --sim-bridge")
-        domain_id = 0
-
-    if not args.control_bin.is_file() or not os.access(args.control_bin, os.X_OK):
-        raise FileNotFoundError(f"Executable not found: {args.control_bin}")
-    if not args.policy.is_file() or not args.config.is_file():
-        raise FileNotFoundError("Policy ONNX or config YAML not found")
-
-    load_config(args.config)
+    domain_id = int(args.sim_bridge) if args.domain_id is None else args.domain_id
     hw = yaml.safe_load(args.hardware.read_text())
     validate_hardware(hw)
-    is_sim_hw = bool(hw.get("sim_only", False))
-    if args.sim_bridge and not is_sim_hw:
-        raise ValueError("--sim-bridge requires sim_only: true hardware config")
-    if not args.sim_bridge and is_sim_hw:
-        raise ValueError("Refusing sim_only hardware config without --sim-bridge")
+    validate_dds_target(args.interface, hw, sim_bridge=args.sim_bridge, domain_id=domain_id)
+    args.policy, args.config = resolve_policy_bundle(args.policy, args.config)
+    cfg = load_config(args.config)
+    if not args.control_bin.is_file() or not os.access(args.control_bin, os.X_OK):
+        raise FileNotFoundError(f"Executable not found: {args.control_bin}")
+    # Reject mismatched metadata, checksums and ONNX signatures before DDS standby.
+    PolicyRuntime(args.policy, cfg)
 
     if args.trace_dir is not None:
         args.trace_dir.mkdir(parents=True, exist_ok=True)

@@ -12,7 +12,8 @@ import onnx
 from onnx import helper, numpy_helper, TensorProto
 import pytest
 
-from deploy.common.config import HISTORY_FRAMES, ROOT, load_config, config_digest, validate_hardware
+from deploy.common.bundle import resolve_policy_bundle, validate_dds_target
+from deploy.common.config import DEFAULT_CONFIG, HISTORY_FRAMES, ROOT, load_config, config_digest, validate_hardware
 from deploy.common.runtime import PolicyRuntime, gravity_in_body, pd_torque
 
 
@@ -21,14 +22,17 @@ def policy(tmp_path, request):
     cfg = load_config()
     history_frames = getattr(request, "param", 1)
     input_size = cfg["num_observations"] * history_frames
-    # Synthetic constant outputs exercise all legs and wheels; not a trained controller.
+    # Distinct weights ensure that reversing the history changes every action.
+    weight = np.zeros((input_size, 16), np.float32)
+    if history_frames > 1:
+        weight[6::57] = np.arange(1, history_frames + 1, dtype=np.float32)[:, None] / 64
     bias = np.arange(16, dtype=np.float32)/32
     graph = helper.make_graph([
         helper.make_node("MatMul", ["observation", "weight"], ["linear"]),
         helper.make_node("Add", ["linear", "bias"], ["action"]),
     ], "synthetic-test-only", [helper.make_tensor_value_info("observation", TensorProto.FLOAT, [1,input_size])],
        [helper.make_tensor_value_info("action", TensorProto.FLOAT, [1,16])],
-       initializer=[numpy_helper.from_array(np.zeros((input_size,16),np.float32),"weight"),
+       initializer=[numpy_helper.from_array(weight, "weight"),
                     numpy_helper.from_array(bias,"bias")])
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("",17)])
     model.ir_version = 9
@@ -39,6 +43,7 @@ def policy(tmp_path, request):
         metadata.update(inputs=input_size, history_frames=history_frames, history_order="newest_to_oldest",
                         history_initialization="repeat_first_frame")
     path.with_suffix(".json").write_text(json.dumps(metadata))
+    path.with_name("policy.yaml").write_bytes(DEFAULT_CONFIG.read_bytes())
     return path
 
 
@@ -54,9 +59,8 @@ def test_gravity_matches_mujoco_rotation():
 @pytest.mark.parametrize("policy", [HISTORY_FRAMES], indirect=True)
 def test_history_policy_pads_first_frame_and_resets(policy):
     cfg = load_config()
-    with pytest.raises(ValueError, match="MuJoCo"):
-        PolicyRuntime(policy, cfg)
-    runtime = PolicyRuntime(policy, cfg, allow_history=True)
+    runtime = PolicyRuntime(policy, cfg)
+    assert runtime.input_size == 342 and runtime.history_frames == 6
     state = (cfg["default_dof_pos"], np.zeros(16), [1, 0, 0, 0], np.zeros(3))
     runtime.step(*state, [1, 0, 0])
     np.testing.assert_array_equal(runtime.history[:, 6], [1] * HISTORY_FRAMES)
@@ -67,6 +71,135 @@ def test_history_policy_pads_first_frame_and_resets(policy):
     runtime.step(*state, [4, 0, 0])
     np.testing.assert_array_equal(runtime.history[:, 6], [4] * HISTORY_FRAMES)
     np.testing.assert_array_equal(runtime.history[:, -16:], 0)
+
+
+@pytest.mark.parametrize("policy", [HISTORY_FRAMES], indirect=True)
+def test_history_weighted_inference_and_policy_entry(policy):
+    from deploy.python.sim_to_real import enter_policy
+
+    cfg = load_config()
+    runtime = PolicyRuntime(policy, cfg)
+    state = (cfg["default_dof_pos"], np.zeros(16), [1, 0, 0, 0], np.zeros(3))
+    window = []
+    previous = np.zeros(16)
+    for step in range(1, 11):
+        speed = step / 16
+        runtime.step(*state, [speed, 0, 0])
+        window = ([speed] + window[:5]) if window else [speed] * 6
+        expected = np.arange(16) / 32 + np.dot(window, np.arange(1, 7)) / 64
+        np.testing.assert_array_equal(runtime.history[:, 6], window)
+        np.testing.assert_array_equal(runtime.history[0, -16:], previous)
+        np.testing.assert_allclose(runtime.previous_action, expected, atol=1e-6)
+        previous = expected
+
+    for ready, enabled, pressed in [(False, False, True), (True, True, True), (True, False, False)]:
+        assert not enter_policy(runtime, ready=ready, enabled=enabled, pressed=pressed)
+        np.testing.assert_array_equal(runtime.previous_action, previous)
+    assert enter_policy(runtime, ready=True, enabled=False, pressed=True)
+    assert runtime.history is None
+    np.testing.assert_array_equal(runtime.previous_action, 0)
+    np.testing.assert_array_equal(runtime.filtered_action, 0)
+    runtime.step(*state, [-0.25, 0, 0])
+    np.testing.assert_array_equal(runtime.history[:, 6], -0.25)
+    np.testing.assert_array_equal(runtime.history[:, -16:], 0)
+
+
+@pytest.mark.parametrize("policy", [HISTORY_FRAMES], indirect=True)
+@pytest.mark.parametrize("field,value", [
+    ("history_frames", None), ("history_frames", 6.0), ("history_frames", 2),
+    ("history_order", None), ("history_order", "oldest_to_newest"),
+    ("history_initialization", None), ("history_initialization", "zero"),
+    ("inputs", None), ("inputs", 57), ("inputs", 342.0),
+    ("outputs", 16.0), ("outputs", 15),
+])
+def test_reject_invalid_history_contract(policy, field, value):
+    path = policy.with_suffix(".json")
+    meta = json.loads(path.read_text())
+    if value is None:
+        del meta[field]
+    else:
+        meta[field] = value
+    path.write_text(json.dumps(meta))
+    with pytest.raises(ValueError):
+        PolicyRuntime(policy, load_config())
+
+
+@pytest.mark.parametrize("fields", [
+    {"history_frames": 1}, {"history_frames": True, "inputs": 57},
+    {"history_order": "newest_to_oldest"}, {"history_initialization": "repeat_first_frame"},
+    {"history_frames": 6, "inputs": 342, "history_order": "newest_to_oldest",
+     "history_initialization": "repeat_first_frame"},
+])
+def test_reject_invalid_single_frame_contract(policy, fields):
+    path = policy.with_suffix(".json")
+    path.write_text(json.dumps({**json.loads(path.read_text()), **fields}))
+    with pytest.raises(ValueError):
+        PolicyRuntime(policy, load_config())
+
+
+@pytest.mark.parametrize("side", ["input", "output"])
+def test_policy_requires_float32_io(policy, side):
+    model = onnx.load(policy)
+    graph = model.graph
+    if side == "input":
+        graph.input[0].type.tensor_type.elem_type = TensorProto.DOUBLE
+        graph.node[0].input[0] = "converted"
+        graph.node.insert(0, helper.make_node("Cast", ["observation"], ["converted"], to=TensorProto.FLOAT))
+    else:
+        graph.output[0].type.tensor_type.elem_type = TensorProto.DOUBLE
+        graph.node[-1].output[0] = "converted"
+        graph.node.append(helper.make_node("Cast", ["converted"], ["action"], to=TensorProto.DOUBLE))
+    onnx.save(model, policy)
+    path = policy.with_suffix(".json")
+    meta = json.loads(path.read_text())
+    meta["policy_sha256"] = hashlib.sha256(policy.read_bytes()).hexdigest()
+    path.write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match="float32"):
+        PolicyRuntime(policy, load_config())
+
+
+@pytest.mark.parametrize("switcher", [False, True])
+def test_bad_bundle_rejected_before_sdk_import(policy, switcher, monkeypatch):
+    from deploy import remote_switcher
+    from deploy.python import sim_to_real
+
+    policy.write_bytes(b"corrupt")
+    cmd = ["test", "--policy", str(policy), "--hardware", str(ROOT / "deploy/configs/hardware.sim.yaml"),
+           "--sim-bridge", "--interface", "lo"]
+    if switcher:
+        cmd.extend(["--control-bin", sys.executable])
+    monkeypatch.setattr(sys, "argv", cmd)
+    monkeypatch.setitem(sys.modules, "unitree_sdk2py.core.channel", None)
+    with pytest.raises(ValueError, match="checksum differs"):
+        (remote_switcher if switcher else sim_to_real).main()
+
+
+def test_bundle_resolution_requires_all_files(policy):
+    bundle = policy.parent
+    config = bundle / "policy.yaml"
+    assert resolve_policy_bundle(policy) == (policy, config)
+    policy.with_suffix(".json").rename(bundle / "policy.json")
+    policy = policy.rename(bundle / "policy.onnx")
+    assert resolve_policy_bundle(bundle) == (policy, config)
+    config.rename(bundle / "custom.yaml")
+    with pytest.raises(FileNotFoundError, match="policy.yaml"):
+        resolve_policy_bundle(policy)
+    assert resolve_policy_bundle(bundle, DEFAULT_CONFIG) == (policy, DEFAULT_CONFIG)
+    policy.with_suffix(".json").rename(bundle / "other.json")
+    with pytest.raises(FileNotFoundError, match="policy.json"):
+        resolve_policy_bundle(policy, DEFAULT_CONFIG)
+
+
+def test_dds_target_rejects_ambiguous_flags_and_domains():
+    validate_dds_target("lo", {"sim_only": True}, sim_bridge=True, domain_id=1)
+    validate_dds_target("eth0", {}, sim_bridge=False, domain_id=0)
+    for interface, sim_only, bridge, domain in [
+        ("lo", "true", True, 1), ("eth0", "false", False, 0), ("", False, False, 0),
+        ("lo", False, False, 0), ("eth0", False, False, 1), ("lo", True, True, -1),
+        ("lo", True, True, True),
+    ]:
+        with pytest.raises(ValueError):
+            validate_dds_target(interface, {"sim_only": sim_only}, sim_bridge=bridge, domain_id=domain)
 
 
 def test_policy_observation_filter_and_wheel_control(policy):

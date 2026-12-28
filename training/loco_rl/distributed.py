@@ -82,7 +82,8 @@ def validate_rollout_settings(num_envs, train_cfg, log_dir):
     spec = (
         num_envs, train_cfg["num_steps_per_env"], algorithm["num_mini_batches"],
         algorithm["num_learning_epochs"], algorithm.get("normalize_advantage_per_mini_batch", False),
-        train_cfg.get("max_iterations"), log_dir,
+        train_cfg.get("max_iterations"), log_dir, train_cfg.get("v31_warmup"),
+        algorithm.get("cts_mirror_coef"), algorithm.get("cts_mirror_distill"),
     )
     specs = [None] * dist.get_world_size()
     dist.all_gather_object(specs, spec)

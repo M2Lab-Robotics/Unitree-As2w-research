@@ -1,6 +1,27 @@
 # 部署目录
 
-当前实机主线为：
+## 最短验证流程
+
+在仓库根目录执行。下面使用 A1 第 29 轮导出包验证工具链。这个检查点只用于离线和本地仿真，未经实机验收。
+
+```bash
+BUNDLE=policies/cts-v2-step-a1/2026-12-24_07-17-47_smoke_a1/29
+.venv/bin/python deploy/cli.py build
+.venv/bin/python deploy/cli.py check "$BUNDLE"
+.venv/bin/python deploy/cli.py sim-dds "$BUNDLE"
+```
+
+- `build` 探测本地 SDK、ONNX Runtime 和 CMake 依赖。首次准备见 [编译指南](../docs/sim2real.md)。
+- `check` 校验模型与配置摘要、元数据和 ONNX 输入输出。已编译时同时运行 C++ 状态机测试和 Python/C++ 逐帧对照。若输出 `cpp: skipped`，本次仅验证了 Python。
+- `sim-dds` 仅使用回环网口 `lo`、非零域和 `hardware.sim.yaml`，默认域 17。自动启动并清理 MuJoCo 桥和控制器，检查策略确实启用、状态有限和 CRC 无错误。
+
+部署命令都支持 `--dry-run`，只预览底层命令。可以传导出目录或 ONNX 文件，默认读取同目录的 `policy.yaml` 和与模型同名的 JSON。显式 `--config` 仍然生效。单帧为 57 维，六帧为 342 维，最新帧在前。进入 RL 时清空上次动作和滤波状态，用首帧填满历史。
+
+## 实机入口
+
+`shadow` 只读推理，`switch` 启动遥控切换守护，`run --stage hold|air|ground` 按阶段接管并写入带时间戳的轨迹。实机命令默认读取 `deploy/configs/hardware.local.yaml`。执行前逐项核验设备与映射，按 [Sim2Real 指南](../docs/sim2real.md) 分阶段验收。
+
+已配置本地启动脚本的机器可沿用以下调用链。该脚本位于被 Git 忽略的 .deps 目录，未配置时可使用 switch 子命令。
 
 ```text
 .deps/start-sim2real.sh
@@ -12,6 +33,8 @@
 
 | 路径 | 职责 |
 |---|---|
+| `cli.py`、`check.py` | 统一命令入口与离线逐帧对照 |
+| `common/bundle.py` | 策略路径解析与 DDS 目标校验 |
 | `remote_switcher.py` | 正式实机启动入口，管理遥控触发和控制器会话 |
 | `cpp/` | C++ 控制器、只读影子推理、策略运行时与状态机 |
 | `configs/` | 策略契约、硬件配置模板与仿真硬件配置 |
@@ -41,5 +64,3 @@ bash tools/setup/setup_sdk.sh
 ```
 
 实机参数和操作流程见 [Sim2Real 指南](../docs/sim2real.md)，Python / DDS 联调见 [部署说明](../docs/deployment.md)。本地 `.deps/start-sim2real.sh` 的启动路径和 C++ 可执行文件名保持不变。
-
-此次整理移动了入口文件，旧路径不再提供启动入口；带日期的实验记录保留当时的路径。查阅旧记录时，按上表查找当前文件。

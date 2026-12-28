@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Unified 6-GPU resume wrapper delegating to as2w.py + experiments/him-allterrain/config.yaml.
+# Unified 6-GPU resume wrapper delegating to as2w.py + experiments/archive/him-allterrain/config.yaml.
 set -euo pipefail
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$ROOT"
 RESUME_EXP="${RESUME_EXP:-him-allterrain}"
 RESUME_RUN="${RESUME_RUN:-2026-12-21_08-12-36_resume4000_allterrain_6gpu}"

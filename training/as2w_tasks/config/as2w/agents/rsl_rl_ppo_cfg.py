@@ -80,3 +80,70 @@ class AllTerrainCTSRunnerCfg(AllTerrainRunnerCfg):
     experiment_name = "cts-vanilla"
     max_iterations = 6000
     save_interval = 100
+
+
+@configclass
+class StepA0RunnerCfg(LocomotionPPORunnerCfg):
+    policy = CTSPolicyCfg(**_POLICY_CFG.replace(class_name="CTSActorCritic").to_dict())
+    algorithm = LocomotionPPORunnerCfg().algorithm.replace(learning_rate=0.0005, entropy_coef=0.005)
+    experiment_name = "cts-v2-step-a0"
+    max_iterations = 1500
+    save_interval = 100
+
+
+@configclass
+class StepA1RunnerCfg(StepA0RunnerCfg):
+    experiment_name = "cts-v2-step-a1"
+
+
+@configclass
+class GaitV2RunnerCfg(StepA0RunnerCfg):
+    experiment_name = "cts-v2-gait"
+    max_iterations = 15000
+    save_interval = 250
+
+
+@configclass
+class GaitV3RunnerCfg(GaitV2RunnerCfg):
+    experiment_name = "cts-v3-gait"
+    max_iterations = 4000
+    algorithm = GaitV2RunnerCfg().algorithm.replace(entropy_coef=.003)
+
+
+@configclass
+class GaitV31AlgorithmCfg(RslRlPpoAlgorithmCfg):
+    cts_mirror_coef: float = 0.5
+    cts_mirror_distill: bool = True
+
+
+@configclass
+class GaitV31RunnerCfg(GaitV2RunnerCfg):
+    experiment_name = "cts-v3-1-gait"
+    save_interval = 500
+    v31_warmup: int = 1000
+    algorithm = GaitV31AlgorithmCfg(**GaitV2RunnerCfg().algorithm.to_dict())
+
+
+@configclass
+class PerceptiveCTSPolicyCfg(CTSPolicyCfg):
+    latent_dim: int = 64
+    scan_encoder_type: str = "cnn"
+    blind: bool = False
+
+
+@configclass
+class GaitV4BlindRunnerCfg(GaitV31RunnerCfg):
+    experiment_name = "cts-v4-blind"
+    policy = PerceptiveCTSPolicyCfg(
+        **_POLICY_CFG.replace(class_name="PerceptiveCTSActorCritic").to_dict(),
+        blind=True,
+    )
+
+
+@configclass
+class GaitV4PerceptiveRunnerCfg(GaitV31RunnerCfg):
+    experiment_name = "cts-v4-perceptive"
+    policy = PerceptiveCTSPolicyCfg(
+        **_POLICY_CFG.replace(class_name="PerceptiveCTSActorCritic").to_dict(),
+        blind=False,
+    )

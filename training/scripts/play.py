@@ -16,7 +16,7 @@ def main():
     from isaaclab.app import AppLauncher
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--task", default="AS2W-Flat-Play-v0")
+    parser.add_argument("--task", default="AS2W-CTS-V2-Step-Play-v0")
     parser.add_argument("--num_envs", type=int, default=1)
     parser.add_argument("--video", action="store_true")
     parser.add_argument("--video_length", type=int, default=200)

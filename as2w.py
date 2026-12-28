@@ -16,13 +16,20 @@ SCENES = {"flat": "as2w_model/plane_terrain.xml", "rough": "as2w_model/scene_ter
 
 
 def experiment_config(name):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
+        raise ValueError(f"无效的实验名：{name}")
     path = EXPERIMENTS / name / "config.yaml"
-    if not re.fullmatch(r"[a-zA-Z0-9_-]+", name) or not path.is_file():
-        raise ValueError(f"找不到实验 {name}，用 list 查看已有实验")
+    archived = EXPERIMENTS / "archive" / name / "config.yaml"
+    if archived.is_file():
+        if path.is_file():
+            raise ValueError(f"实验名 {name} 与归档重复，请为新实验改名以隔离训练记录")
+        path = archived
+    if not path.is_file():
+        raise ValueError(f"找不到实验 {name}，用 list --all 查看所有实验")
     cfg = yaml.safe_load(path.read_text())
     required = {"task", "play_task", "num_envs", "max_iterations", "seed"}
     if not isinstance(cfg, dict) or not required <= cfg.keys() or cfg.keys() - required - {"ppo"}:
-        raise ValueError(f"{path} 字段有误，请参考 experiments/v1_flat_mlp/config.yaml")
+        raise ValueError(f"{path} 字段有误，请参考 experiments/README.md")
     for key in ("task", "play_task"):
         if not isinstance(cfg[key], str) or not cfg[key].startswith("AS2W-"):
             raise ValueError(f"{key} 需要 AS2W 任务名")
@@ -80,9 +87,10 @@ def train_command(args, cfg):
     run = getattr(args, "run", None)
     resume_exp = getattr(args, "resume_exp", None)
     reset_optimizer = getattr(args, "reset_optimizer", False)
+    reset_curriculum = getattr(args, "reset_curriculum", False)
     pretrained = getattr(args, "pretrained", False)
-    if ckpt is None and (run or resume_exp or reset_optimizer or pretrained):
-        raise ValueError("--run、--resume-exp、--reset-optimizer 和 --pretrained 需要配合 --ckpt 使用")
+    if ckpt is None and (run or resume_exp or reset_optimizer or reset_curriculum or pretrained):
+        raise ValueError("--run、--resume-exp、--reset-optimizer、--reset-curriculum 和 --pretrained 需要配合 --ckpt 使用")
     if reset_optimizer and pretrained:
         raise ValueError("--reset-optimizer 和 --pretrained 不能同时使用")
     if ckpt is not None:
@@ -95,12 +103,29 @@ def train_command(args, cfg):
         ])
         if reset_optimizer:
             command.append("--reset_optimizer")
+        if reset_curriculum:
+            command.append("--reset-curriculum")
         if pretrained:
             command.append("--pretrained")
     for key, value in cfg.get("ppo", {}).items():
         if not isinstance(key, str) or not key.isidentifier() or type(value) not in (float, int, bool):
             raise ValueError(f"PPO 参数 {key} 应使用数值或布尔值")
         command.append(f"agent.algorithm.{key}={str(value).lower()}")
+    if cfg["task"] in ("AS2W-CTS-V4-Blind-v0", "AS2W-CTS-V4-Perceptive-v0"):
+        if (num_gpus != 2 or envs != 2048 or reset_optimizer or reset_curriculum or pretrained
+                or iterations > 15000 or (resume_exp and resume_exp != args.exp)):
+            raise ValueError("V4 需要双卡、每卡 2048 环境、冷启或同分支完整续训，最多 15000 轮")
+        command = [".venv/bin/python", "-m", "simulation.manage_gait_v4", *command]
+    if cfg["task"] == "AS2W-CTS-V3-1-Gait-v0":
+        if (num_gpus != 2 or envs != 2048 or reset_optimizer or reset_curriculum or pretrained
+                or iterations > 15000 or (resume_exp and resume_exp != args.exp)):
+            raise ValueError("V3.1 需要双卡、每卡 2048 环境、冷启或同实验完整续训，最多 15000 轮")
+        command = [".venv/bin/python", "-m", "simulation.manage_gait_v3_1", *command]
+    if cfg["task"] == "AS2W-CTS-V3-Gait-v0":
+        if (num_gpus != 2 or envs != 2048 or ckpt is None or reset_optimizer
+                or reset_curriculum or pretrained or iterations > 4000):
+            raise ValueError("V3 需要双卡、每卡 2048 环境、完整续训，最多新增 4000 轮")
+        command = [".venv/bin/python", "-m", "simulation.manage_gait_v3", *command]
     return command
 
 
@@ -162,7 +187,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="只打印将执行的命令")
     actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("list", help="列出实验、训练记录和本地策略")
+    listing = actions.add_parser("list", help="列出当前实验、训练记录和本地策略")
+    listing.add_argument("--all", action="store_true", help="包含归档配置、历史训练和所有本地策略")
     train = actions.add_parser("train", help="按实验配置训练")
     train.add_argument("--gpus", type=int, default=None, help="使用 GPU 数量（>=2 时启用多卡同步 PPO）")
     train.add_argument("--dual", action="store_true", help="双卡同步 PPO（等价于 --gpus 2）")
@@ -173,12 +199,13 @@ def main():
     train.add_argument("--resume-exp", help="跨实验续训时的来源实验名，默认同 --exp")
     train.add_argument("--run-name", help="本次训练运行目录后缀")
     train.add_argument("--reset-optimizer", action="store_true", help="续训时只加载模型权重，重置优化器状态并使用当前配置学习率")
+    train.add_argument("--reset-curriculum", action="store_true", help="续训时重新初始化地形课程")
     train.add_argument("--pretrained", action="store_true", help="仅加载 actor 权重")
     play = actions.add_parser("play", help="在 Isaac Lab 回放检查点")
     play.add_argument("--num-envs", type=int, default=1, help="并行回放环境数")
     export = actions.add_parser("export", help="导出策略到 policies/实验名/运行目录/轮数")
     for sub in (train, play, export):
-        sub.add_argument("--exp", required=True, help="experiments 下的目录名")
+        sub.add_argument("--exp", required=True, help="实验名，归档实验也使用原名")
     for sub in (play, export):
         sub.add_argument("--ckpt", required=True, type=int, help="model_N.pt 中的 N")
         sub.add_argument("--run", help="多次训练含同一轮数时指定运行目录名")
@@ -191,12 +218,19 @@ def main():
     args = parser.parse_args()
     os.chdir(ROOT)
     if args.action == "list":
-        for path in sorted(EXPERIMENTS.glob("*/config.yaml")):
-            print("实验", path.parent.name)
+        active = {path.parent.name for path in EXPERIMENTS.glob("*/config.yaml")}
+        for name in sorted(active):
+            print("实验", name)
+        if args.all:
+            for path in sorted((EXPERIMENTS / "archive").glob("*/config.yaml")):
+                print("归档", path.parent.name)
         for path in sorted(LOGS.glob("*/*")):
-            if path.is_dir():
+            if path.is_dir() and (args.all or path.parent.name in active):
                 print("训练", path.relative_to(ROOT))
-        for directory in (Path("policies"), Path("exports")):
+        directories = [Path("policies"), Path("exports")] if args.all else [
+            Path("policies") / name for name in sorted(active)
+        ]
+        for directory in directories:
             for path in sorted(directory.rglob("policy.onnx")):
                 print("策略", path.parent)
         return

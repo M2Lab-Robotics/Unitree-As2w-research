@@ -91,4 +91,6 @@ agent/
 
 | 主题 | 状态 | 共识文档 | 来源提案 |
 |---|---|---|---|
+| V4 感知运动控制 · Perceptive CTS | `Under Review`（反重力待定稿） | [v3 当前稿](consensus/cts-v4-perceptive-v3.md) | [Codex](codex/cts-v4-perception-proposal.md) · [Antigravity](antigravity/cts-v4-perceptive-proposal.md) |
+| CTS v2 纯本体盲走与主动越阶 | `In Progress`（A0/A1 已接入，待双卡短训） | [cts-v2-gait-v1.md](consensus/cts-v2-gait-v1.md) | [Codex](codex/cts-v2-proposal.md) · [Antigravity](antigravity/cts-v2-gait-proposal.md) |
 | AS2W CTS Baseline（v1） | `Agreed`（待启动 Phase 0） | [cts-v1.md](consensus/cts-v1.md) | [Codex](codex/cts-proposal.md) · [Antigravity](antigravity/cts_design_proposal.md) |

@@ -19,6 +19,9 @@ def validate_environment(env, config):
             raise ValueError("History critic must append three body-frame velocity components")
     elif policy_shape != (frame_size,):
         raise ValueError(f"Unexpected AS2W policy observation shape: {policy_shape}")
+    dims = env.observation_manager.group_obs_dim
+    if "scan" in dims and tuple(dims["scan"]) != (374,):
+        raise ValueError(f"Expected single-frame scan observation shape (374,), got {dims['scan']}")
     if list(env.observation_manager.active_terms["policy"]) != config["observations"]:
         raise ValueError("Engine observation term order differs from deployment")
     if list(env.action_manager.active_terms) != ["leg_joint_pos", "wheel_joint_vel"]:

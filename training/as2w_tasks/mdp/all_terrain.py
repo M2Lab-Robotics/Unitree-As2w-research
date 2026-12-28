@@ -16,6 +16,7 @@ class BalancedVelocityCommand(UniformVelocityCommand):
     MODE_TURNING = 4
     MODE_COMBINED = 5
     MODE_STOP = 6
+    uphill = None
 
     def __init__(self, cfg, env):
         super().__init__(cfg, env)
@@ -66,6 +67,9 @@ class BalancedVelocityCommand(UniformVelocityCommand):
         super()._resample_command(env_ids)
         cmd = self.vel_command_b[env_ids].clone()
         mode = torch.rand(len(env_ids), device=self.device)
+        if self.uphill is not None:
+            # Use the same random draws and speed range as ordinary forward commands.
+            mode[self.uphill[env_ids]] = 0.
         forward = mode < 0.28
         reverse = (mode >= 0.28) & (mode < 0.56)
         lateral = (mode >= 0.56) & (mode < 0.70)
@@ -99,6 +103,24 @@ class BalancedVelocityCommand(UniformVelocityCommand):
         self.command_mode[env_ids] = modes
 
 
+class StairForwardCommand(BalancedVelocityCommand):
+    """Keep sampling speed, but maintain forward travel throughout each uphill trial."""
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        gen = env.scene.terrain.cfg.terrain_generator
+        columns = env.scene.terrain.terrain_types
+        self.uphill = torch.zeros_like(columns, dtype=torch.bool)
+        total = sum(tile.proportion for tile in gen.sub_terrains.values())
+        cumulative = 0.
+        for name, tile in gen.sub_terrains.items():
+            start = round(gen.num_cols * cumulative / total)
+            cumulative += tile.proportion
+            if name in ("wide_stairs_inv", "narrow_stairs_inv"):
+                end = round(gen.num_cols * cumulative / total)
+                self.uphill |= (columns >= start) & (columns < end)
+
+
 @configclass
 class BalancedVelocityCommandCfg(UniformVelocityCommandCfg):
     class_type = BalancedVelocityCommand
@@ -121,12 +143,15 @@ def flat_upright_l2(env):
     return robot.projected_gravity_b[:, :2].square().sum(1) * command.flat_envs
 
 
-def standing_motion_l2(env, wheels):
-    """Discourage drifting, spinning and wheel motion throughout standing episodes."""
+def standing_motion_l2(env, wheels, include_flat_stops: bool = False):
+    """Penalize standing motion, optionally including exact zero commands on flat ground."""
     command = env.command_manager.get_term("base_velocity")
     robot = env.scene["robot"].data
     motion = (robot.root_lin_vel_b.square().sum(1) + 0.25 * robot.root_ang_vel_b.square().sum(1)
               + 0.01 * robot.joint_vel[:, wheels.joint_ids].square().sum(1))
+    if include_flat_stops:
+        # Read the command for this step, including the first step after a reset.
+        return motion * (command.flat_envs & (command.vel_command_b == 0).all(dim=1))
     return motion * command.standing_envs
 
 

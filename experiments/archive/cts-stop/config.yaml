@@ -1,0 +1,8 @@
+task: AS2W-AllTerrain-CTS-Stop-v0
+play_task: AS2W-AllTerrain-CTS-Play-v0
+num_envs: 2048
+max_iterations: 500
+seed: 42
+ppo:
+  learning_rate: 0.0005
+  entropy_coef: 0.005

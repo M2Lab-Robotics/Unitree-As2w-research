@@ -36,6 +36,8 @@ def teacher_mask(columns, standing, flat, seed, rank=0):
 
 
 class CTSActorCritic(ActorCritic):
+    is_cts = True
+
     def __init__(self, num_actor_obs, num_critic_obs, num_actions, *, activation="elu",
                  teacher_obs_mode="privileged", latent_norm="l2", distill_scope="all", **kwargs):
         if (num_actor_obs, num_critic_obs, num_actions) != (342, 255, 16):

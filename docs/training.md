@@ -1,6 +1,17 @@
 # 训练、回放与导出
 
-日常训练建议从 [实验配置与统一入口](../experiments/README.md) 开始。下文列出底层脚本，适用于旧实验、恢复训练和独立调试。
+当前主线是 [CTS v2 单阶与三阶实验](../experiments/README.md)。`python as2w.py list` 只显示当前配置对应的实验、训练和导出记录。使用 `python as2w.py list --all` 查看[归档实验](../experiments/archive/README.md)、历史训练和外部策略。底层训练默认使用 A0，回放默认使用 v2 单阶。复现旧平地模型时显式传入对应的 `--task`。六卡续训脚本和说明已移至归档。
+
+## CTS v2 训练与恢复
+
+先确认 A0 和 A1 的实验名、卡数、每卡环境数和预算，以下命令只预览。
+
+```bash
+python as2w.py --dry-run train --exp cts-v2-step-a0 --gpus 2 --iterations 30
+python as2w.py --dry-run train --exp cts-v2-step-a1 --gpus 2 --iterations 30
+```
+
+从 v2 检查点续训时应保留原来的 GPU 数量、每卡环境数和地形配置。若主动重建课程，在 `--ckpt` 后加 `--reset-curriculum` 并记录原因。课程重建与重置优化器 `--reset-optimizer` 是两个独立选项。恢复课程不恢复旧的物理轨迹。
 
 所有命令从仓库根目录执行。
 
@@ -50,13 +61,13 @@ bash training/run.sh --check-only
 bash training/run.sh --check-only
 # 按显存逐步扩大
 bash training/run.sh --num_envs 64 --max_iterations 10
-bash training/run.sh --num_envs 4096 --max_iterations 4000 --run_name flat
-# 恢复；RUN_DIRECTORY 是 logs/rsl_rl/as2w_flat/ 下的运行目录名
-bash training/run.sh --num_envs 4096 --max_iterations 1000 \
+bash training/run.sh --num_envs 2048 --max_iterations 1500 --run_name baseline
+# 恢复；RUN_DIRECTORY 是 logs/rsl_rl/cts-v2-step-a0/ 下的运行目录名
+bash training/run.sh --num_envs 2048 --max_iterations 500 \
   --resume --load_run RUN_DIRECTORY --checkpoint CHECKPOINT.pt
 ```
 
-日志、检查点和 `params/` 配置快照保存在 `logs/rsl_rl/as2w_flat/`。`--max_iterations` 表示本次训练轮数；恢复时重建仿真环境，不恢复机器人状态或随机数序列。
+日志、检查点和 `params/` 配置快照保存在 `logs/rsl_rl/cts-v2-step-a0/`。`--max_iterations` 表示本次训练轮数；恢复时重建仿真环境，不恢复机器人状态或随机数序列。
 
 ## 多卡同步训练
 
@@ -64,8 +75,8 @@ bash training/run.sh --num_envs 4096 --max_iterations 1000 \
 # 每卡 8 个环境、2 次真实 Isaac/PPO 更新
 bash training/run_distributed.sh --check-only
 # 每卡 2048，共 4096 个环境（--nproc N 优先于 NPROC_PER_NODE）
-bash training/run_distributed.sh --nproc 2 --num_envs 2048 --max_iterations 4000 --run_name dual_gpu_flat
-bash training/run_distributed.sh --nproc 2 --num_envs 2048 --max_iterations 1000 \
+bash training/run_distributed.sh --nproc 2 --num_envs 2048 --max_iterations 1500 --run_name baseline
+bash training/run_distributed.sh --nproc 2 --num_envs 2048 --max_iterations 500 \
   --resume --load_run RUN_DIRECTORY --checkpoint CHECKPOINT.pt
 ```
 
@@ -73,35 +84,18 @@ bash training/run_distributed.sh --nproc 2 --num_envs 2048 --max_iterations 1000
 
 每卡独立采样，更新前同步初始参数、全局优势统计、自适应 KL 学习率和策略梯度（`RoughActorCritic` 模式下不再对零梯度估计器参数做多余 NCCL 同步）；`PPO` 默认关闭 Critic 价值硬截断（`clip_value_min/max=None`）；仅 rank 0 写日志与检查点，终端会同步打印 `Learning rate`、`Velocity est. loss` 与 `Swap loss`。单卡与多卡续训现已统一从检查点的下一轮（`iter + 1`）开始，且仅在加载优化器（未传 `--reset_optimizer`）时沿用检查点里的自适应学习率。检查点共用回放和导出接口。
 
-当前多卡支持 AS2W 前馈 ActorCritic / HistoryActorCritic / RoughActorCritic、无经验归一化、无 RND / 对称增强及 TensorBoard。双 RTX 3090 的通信、训练、恢复、日志与导出已验收，具体结果见 [双卡记录](experiments/2026-12-08-dual-gpu-ppo.md)。
-
-## 六卡全地形续训
-
-`him-allterrain` 使用独立任务、10×10 m 地形和日志目录；配置、课程与指标说明见 [全地形实验](../experiments/him-allterrain/README.md)。在有可用 NVIDIA 驱动且选定空闲卡后执行：
-
-```bash
-tmux new-session -d -s as2w-allterrain -c "$PWD" \
-  bash -o pipefail -c 'CUDA_VISIBLE_DEVICES=0,1,2,3,4,5 bash training/resume_allterrain_6gpu.sh 2>&1 | tee outputs/allterrain_v2_6gpu.log'
-tmux set-option -t as2w-allterrain remain-on-exit on
-tmux attach -t as2w-allterrain
-```
-
-`training/resume_allterrain_6gpu.sh` 统一委托给 `as2w.py train --exp him-allterrain --gpus 6 ... --reset-optimizer`（默认从 `model_6750.pt` 续训，`experiments/him-allterrain/config.yaml` 为唯一超参来源）。共 6144 个环境，每 250 轮保存一次检查点，日志写入 `logs/rsl_rl/him-allterrain/`。恢复仿真时地形课程从最低级重新开始；可通过 `RESUME_EXP`、`RESUME_RUN`、`RESUME_CKPT`、`RUN_NAME` 环境变量或追加 `as2w.py train` 参数覆盖。已有同名 tmux 会话时使用 attach，Ctrl+B、D 脱离会话后训练继续。
-
-约 15% 的环境固定在平地练习站立，30% 固定练习平地移动，55% 练习复杂地形移动；每卡实际分配为 154/307/563。站立、平地姿态奖励分别约束相应分组；课程仅对复杂地形组做升降级，并按地形、角色和每步真实指令模式（含 `tracking/stop`）分项上报。`AS2W-AllTerrain-HIM-Play-v0` 将 `standing_fraction` 设为 `0.0`，保证默认单环境回放也能接收到移动指令。对比新旧检查点时请使用固定难度、固定五组指令与相同种子的 `training/scripts/eval_allterrain.py`。
-
-`--resume_experiment` 可独立选择来源实验；默认 `--resume` 会恢复全部权重、PPO 优化器、估计器优化器和 `iter + 1`；追加 `--reset_optimizer` 时只加载全部模型与估计器权重，重置优化器动量并使用新配置的初始学习率（当前 `0.0005`）和熵系数（`0.005`）。`--pretrained` 仍表示只加载 actor。
+当前多卡支持 ActorCritic / HistoryActorCritic / RoughActorCritic / CTSActorCritic、无经验归一化、无 RND / 对称增强及 TensorBoard。旧平地实验在双 RTX 3090 上的通信、训练、恢复、日志与导出已验收，具体结果见 [双卡记录](experiments/2026-12-08-dual-gpu-ppo.md)。
 
 ## 回放与导出
 
 ```bash
-# 默认 AS2W-Flat-Play-v0，1 个环境；关闭窗口退出
+# 默认 AS2W-CTS-V2-Step-Play-v0，1 个环境；关闭窗口退出
 .venv-train/bin/python training/scripts/play.py --load_run RUN_DIRECTORY --checkpoint CHECKPOINT.pt
 # 无头回放 500 个策略步；录视频使用 --video --video_length 200
 .venv-train/bin/python training/scripts/play.py --load_run RUN_DIRECTORY \
   --checkpoint CHECKPOINT.pt --headless --steps 500
 .venv-train/bin/python training/scripts/export_policy.py \
-  logs/rsl_rl/as2w_flat/RUN_DIRECTORY/CHECKPOINT.pt --output exports/as2w/policy.onnx
+  logs/rsl_rl/cts-v2-step-a0/RUN_DIRECTORY/CHECKPOINT.pt --output exports/as2w/policy.onnx
 ```
 
 导出读取检查点旁的 `params/deploy.yaml`，生成 `policy.onnx`、`policy.yaml` 和含 SHA256 的 `policy.json`，并比较 PyTorch / ONNX 输出。支持无经验归一化的单帧 MLP 和六帧历史编码策略。历史策略的帧数、帧序和复位初始化方式记录在 `policy.json`，三份产物一起使用。
